@@ -100,26 +100,13 @@ const LEGEND_CUTOUT_FILES = {
   '덩컨 퍼거슨': './assets/legends/ferguson.png',
 };
 
-function attachLegendCutoutStandee(group, leg) {
+function attachLegendCutoutStandee(targetGroup, leg) {
   const url = LEGEND_CUTOUT_FILES[leg.nameKo];
-  if (!url) return;
+  if (!url || !targetGroup) return;
   const loader = new THREE.TextureLoader();
-  const tex = loader.load(
-    url,
-    (loaded) => {
-      loaded.colorSpace = THREE.SRGBColorSpace;
-      loaded.needsUpdate = true;
-    },
-    undefined,
-    () => {
-      standee.visible = false;
-    }
-  );
-  tex.colorSpace = THREE.SRGBColorSpace;
   const standee = new THREE.Mesh(
     new THREE.PlaneGeometry(1.18, 1.78),
     new THREE.MeshBasicMaterial({
-      map: tex,
       transparent: true,
       alphaTest: 0.25,
       side: THREE.DoubleSide,
@@ -127,9 +114,23 @@ function attachLegendCutoutStandee(group, leg) {
   );
   standee.position.set(0, 0.92, 0.68);
   standee.name = 'legendCutoutStandee';
-  group.add(standee);
+  standee.visible = false;
+  loader.load(
+    url,
+    (loaded) => {
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.needsUpdate = true;
+      standee.material.map = loaded;
+      standee.material.needsUpdate = true;
+      standee.visible = true;
+    },
+    undefined,
+    () => {
+      standee.visible = false;
+    }
+  );
+  targetGroup.add(standee);
 }
-
 export function createPlayerModel(legend) {
   const root = new THREE.Group();
   const s = legend.scale || 1.0;
@@ -238,7 +239,7 @@ export function createPlayerModel(legend) {
   root.add(label);
 
   root.scale.setScalar(s);
-    attachLegendCutoutStandee(group, leg);
+    attachLegendCutoutStandee(root, leg);
   return { group: root, parts: { bodyPivot, headPivot, armL, armR, legL, legR, ring, label } };
 }
 
