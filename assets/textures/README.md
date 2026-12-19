@@ -1,3 +1,3 @@
 # Textures
 
-brick, roof, plaza 등 외부 PBR 텍스처 오버라이드 파일을 배치하는 폴더입니다.
+`brick.png`, `plaza.png`를 넣으면 `src/engine/renderer.js`가 자동으로 오버라이드합니다. 없으면 내장 캔버스 텍스처로 폴백합니다.

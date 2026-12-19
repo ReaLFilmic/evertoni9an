@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TIME_PRESETS } from '../config.js';
-import { makeBrickTextures, makeStonePlazaTexture, seededRand } from './textures.js';
+import { makeBrickTextures, makeStonePlazaTexture, loadTextureWithFallback, seededRand } from './textures.js';
 
 // === SECTION: SCENE & LIGHTING ===
 export const canvas = document.getElementById('c');
@@ -94,7 +94,8 @@ export const brickTextures = makeBrickTextures();
 export const brickMat = new THREE.MeshStandardMaterial({
   map: brickTextures.colorTex, bumpMap: brickTextures.bumpTex, bumpScale: 0.16, roughness: 0.88, metalness: 0.04
 });
-export const stonePlazaMat = new THREE.MeshStandardMaterial({ map: makeStonePlazaTexture(), roughness: 0.82, metalness: 0.05 });
+export const stonePlazaMap = loadTextureWithFallback('./assets/textures/plaza.png', makeStonePlazaTexture(), { repeat: [26, 26], colorSpace: THREE.SRGBColorSpace });
+const stonePlazaMat = new THREE.MeshStandardMaterial({ map: stonePlazaMap, roughness: 0.82, metalness: 0.05 });
 export const whiteStepMat = new THREE.MeshStandardMaterial({ color: '#e8edf3', roughness: 0.65, metalness: 0.06 });
 export const darkSteelMat = new THREE.MeshStandardMaterial({ color: '#1b2433', roughness: 0.38, metalness: 0.78 });
 export const silverRoofMat = new THREE.MeshStandardMaterial({ color: '#c4ceda', roughness: 0.28, metalness: 0.82 });

@@ -92,6 +92,44 @@ export const LEGENDS_DATA = CUSTOM_LEGENDS_INPUT.map(enrichLegend);
 // === SECTION: CHARACTERS - LEGENDS ===
 export const LEGEND_ACTORS = []; // { data, group, parts, baseY, ring, label }
 
+
+const LEGEND_CUTOUT_FILES = {
+  '레이턴 베인스': './assets/legends/baines.png',
+  '필 자기엘카': './assets/legends/jagielka.png',
+  '팀 케이힐': './assets/legends/cahill.png',
+  '덩컨 퍼거슨': './assets/legends/ferguson.png',
+};
+
+function attachLegendCutoutStandee(group, leg) {
+  const url = LEGEND_CUTOUT_FILES[leg.nameKo];
+  if (!url) return;
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load(
+    url,
+    (loaded) => {
+      loaded.colorSpace = THREE.SRGBColorSpace;
+      loaded.needsUpdate = true;
+    },
+    undefined,
+    () => {
+      standee.visible = false;
+    }
+  );
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const standee = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.18, 1.78),
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      alphaTest: 0.25,
+      side: THREE.DoubleSide,
+    })
+  );
+  standee.position.set(0, 0.92, 0.68);
+  standee.name = 'legendCutoutStandee';
+  group.add(standee);
+}
+
 export function createPlayerModel(legend) {
   const root = new THREE.Group();
   const s = legend.scale || 1.0;
@@ -200,6 +238,7 @@ export function createPlayerModel(legend) {
   root.add(label);
 
   root.scale.setScalar(s);
+    attachLegendCutoutStandee(group, leg);
   return { group: root, parts: { bodyPivot, headPivot, armL, armR, legL, legR, ring, label } };
 }
 

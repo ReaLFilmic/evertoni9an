@@ -552,3 +552,26 @@ export function makeFootballTexture() {
   });
 }
 
+
+
+export function loadTextureWithFallback(url, fallbackTex, opts = {}) {
+  if (!url || typeof THREE === 'undefined' || !THREE.TextureLoader) return fallbackTex;
+  const loader = new THREE.TextureLoader();
+  const tex = loader.load(
+    url,
+    (loaded) => {
+      loaded.wrapS = opts.wrapS ?? THREE.RepeatWrapping;
+      loaded.wrapT = opts.wrapT ?? THREE.RepeatWrapping;
+      if (opts.repeat) loaded.repeat.set(opts.repeat[0], opts.repeat[1]);
+      if (opts.colorSpace) loaded.colorSpace = opts.colorSpace;
+      loaded.needsUpdate = true;
+    },
+    undefined,
+    () => {}
+  );
+  tex.wrapS = opts.wrapS ?? THREE.RepeatWrapping;
+  tex.wrapT = opts.wrapT ?? THREE.RepeatWrapping;
+  if (opts.repeat) tex.repeat.set(opts.repeat[0], opts.repeat[1]);
+  if (opts.colorSpace) tex.colorSpace = opts.colorSpace;
+  return tex;
+}
