@@ -3,7 +3,9 @@ import { CONFIG, INTERACTABLES, TIME_PRESETS, addCollider, getGroundHeight } fro
 import { EXTRA_LOCKER_SQUAD, LEGENDS_DATA } from '../characters/legends.js';
 import {
   FLOOD_LIGHTS,
+  FLOOD_PANELS,
   LAMP_LIGHTS,
+  VOLUMETRIC_CONES,
   WINDOW_MATS,
   blueGlassMat,
   brickMat,
