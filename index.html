@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Hill Dickinson Stadium 3D — Everton FC Open World</title>
+<link rel="stylesheet" href="./css/styles.css" />
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<!-- Title Overlay -->
+<div id="titleOverlay">
+  <div class="crest-badge">EFC<br/>1878</div>
+  <h1>Hill Dickinson Stadium</h1>
+  <div class="subtitle">Bramley-Moore Dock · Liverpool · 3D Open World</div>
+  <div class="motto">“Nil Satis Nisi Optimum”</div>
+  <p class="desc">
+    브램리 무어 도크 수변 광장에서 시작해 벽돌 파사드와 은색 곡면 지붕, 콘코스, 에버튼 공식 팬 샵, 구단 박물관,
+    선수 터널, 홈 라커룸, 52,769석 규모 로열 블루 관중석과 피치, 레전드 선수 구경과 프리킥 미니게임까지 한 번에 체험하세요.
+  </p>
+  <button id="startBtn">탐험 시작하기 · ENTER STADIUM</button>
+  <div class="key-hints">
+    <span><b>WASD</b>이동</span>
+    <span><b>Shift</b>달리기</span>
+    <span><b>Space</b>점프</span>
+    <span><b>V</b>1/3인칭</span>
+    <span><b>E</b>상호작용</span>
+    <span><b>F</b>프리킥 게임</span>
+    <span><b>1/2/3</b>시간대</span>
+    <span><b>드래그/클릭</b>시점</span>
+  </div>
+</div>
+
+<!-- Compact Top HUD -->
+<div id="hudTop">
+  <div class="hud-pill" id="zoneBadge">
+    <div class="zone-dot"></div>
+    <div>
+      <div id="zoneName">브램리 무어 도크 산책로</div>
+      <div id="zoneSub">Bramley-Moore Dock Promenade</div>
+    </div>
+  </div>
+  <div class="hud-pill" id="topControls">
+    <button class="tbtn active" data-time="day">1 낮</button>
+    <button class="tbtn" data-time="sunset">2 노을</button>
+    <button class="tbtn" data-time="night">3 야간</button>
+    <button class="tbtn" id="viewBtn">V 3인칭</button>
+    <button class="tbtn" id="muteBtn">🔊 사운드</button>
+    <button class="tbtn" id="helpBtn">? 도움말</button>
+  </div>
+</div>
+
+<!-- Collapsible Help Panel -->
+<div class="hud-pill" id="helpPanel">
+  <h4>조작키 안내</h4>
+  <div><span class="hk">WASD/방향키</span>이동 (Shift 달리기)</div>
+  <div><span class="hk">Space</span>점프 / 프리킥 파워 차징</div>
+  <div><span class="hk">마우스</span>클릭(PointerLock) 또는 드래그 회전</div>
+  <div><span class="hk">V</span>1인칭 / 3인칭 아바타 전환</div>
+  <div><span class="hk">E / 클릭</span>레전드 구경 · 전시물/굿즈 확대</div>
+  <div><span class="hk">F</span>프리킥 미니게임 시작</div>
+  <div><span class="hk">Q / ESC</span>모달 · 미니게임 · 드론 종료</div>
+  <div><span class="hk">1 / 2 / 3</span>낮 / 노을 / 야간 매치데이</div>
+</div>
+
+<div id="crosshair"></div>
+<div id="interactPrompt"></div>
+<div id="toast"></div>
+
+<!-- Minigame HUD -->
+<div class="hud-pill" id="minigameHud">
+  <div class="mg-row">
+    <span>⚽ FREE-KICK CHALLENGE</span>
+    <span class="mg-score" id="mgScore">0 PTS</span>
+    <span id="mgShots">0 / 0 GOAL</span>
+  </div>
+  <div id="mgPowerWrap"><div id="mgPowerBar"></div></div>
+  <div id="mgMsg">A/D 조준 · Space/클릭 길게 눌러 차징 후 떼기!</div>
+  <div class="mg-btns">
+    <button class="tbtn" id="mgResetBtn">R 공 리셋</button>
+    <button class="tbtn" id="mgExitBtn">Q 탐험 복귀</button>
+  </div>
+</div>
+
+<!-- Drone HUD -->
+<div class="hud-pill" id="droneHud">
+  <span id="droneLabel">🚁 시네마틱 드론 투어 진행 중</span>
+  <button class="tbtn" id="droneStopBtn">Q 종료</button>
+</div>
+
+<!-- Legend / Exhibit Modal -->
+<div id="infoModal">
+  <div class="modal-header">
+    <div style="display:flex;align-items:center;gap:12px;">
+      <div class="modal-num" id="modalNum">#3</div>
+      <div>
+        <div class="modal-tag" id="modalTag">EVERTON LEGEND</div>
+        <div class="modal-title" id="modalTitle">레이턴 베인스</div>
+        <div class="modal-sub" id="modalSub">Leighton Baines · Left-Back</div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-body" id="modalBody"></div>
+  <div class="modal-quote" id="modalQuote"></div>
+  <div class="modal-hint">
+    <span id="modalHintLeft">마우스 드래그로 360° 회전 구경</span>
+    <button class="modal-close" id="modalCloseBtn">닫기 (ESC)</button>
+  </div>
+</div>
+
+<!-- Bottom Quick Teleport Bar -->
+<div class="hud-pill" id="teleportBar">
+  <button class="tpbtn" data-tp="dock">입구 도크</button>
+  <button class="tpbtn" data-tp="aerial">외관 항공뷰</button>
+  <button class="tpbtn" data-tp="fanshop">팬 샵</button>
+  <button class="tpbtn" data-tp="museum">구단 박물관</button>
+  <button class="tpbtn" data-tp="locker">홈 라커룸</button>
+  <button class="tpbtn" data-tp="tunnel">선수 터널</button>
+  <button class="tpbtn" data-tp="pitch">피치 중앙</button>
+  <button class="tpbtn" data-tp="legends">레전드 존</button>
+  <button class="tpbtn" id="droneToggleBtn">드론 자동 투어</button>
+</div>
+
+<!-- 2D Minimap -->
+<div class="hud-pill" id="minimapWrap">
+  <canvas id="minimap" width="152" height="128"></canvas>
+  <div class="mm-legend">
+    <span><i style="background:#38bdf8"></i>샵</span>
+    <span><i style="background:#f59e0b"></i>박물관</span>
+    <span><i style="background:#fb923c"></i>라커룸</span>
+    <span><i style="background:#60a5fa"></i>레전드</span>
+  </div>
+</div>
+
+<!-- Mobile Touch Controls -->
+<div id="mobileControls">
+  <div id="joyBase"><div id="joyStick"></div></div>
+  <div id="mobileBtns">
+    <button class="mbtn" id="mInteractBtn">E<br/>보기</button>
+    <button class="mbtn" id="mKickBtn">F<br/>킥</button>
+    <button class="mbtn" id="mJumpBtn">점프</button>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
