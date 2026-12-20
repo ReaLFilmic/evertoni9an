@@ -81,27 +81,33 @@ export function getFloorMaterialAt(x, y, z) {
 export const TIME_PRESETS = {
   day: {
     label: '낮 (Day)',
-    skyTop: '#2466c4', skyMid: '#6ea8ea', skyHorizon: '#cde4fb', skyBot: '#8db4dc',
-    fogColor: '#b9d5f0', fogDensity: 0.0022,
-    sunColor: '#fff5e0', sunIntensity: 2.35, sunPos: [95, 118, 88],
-    hemiSky: '#c6e2ff', hemiGround: '#4a5568', hemiIntensity: 0.92,
-    exposure: 1.04, ledEmissive: 0.55, floodIntensity: 0.0, coneOpacity: 0.0, windowGlow: 0.12, waterSpec: 0.65
+    skyTop: '#2f6fc4', skyMid: '#7fb0e6', skyHorizon: '#dbe9f6', skyBot: '#9db6cc',
+    fogColor: '#c3d6e8', fogDensity: 0.0016,
+    sunColor: '#fff1d6', sunIntensity: 3.1, sunPos: [95, 118, 88],
+    hemiSky: '#cfe3ff', hemiGround: '#5a6270', hemiIntensity: 0.28,
+    exposure: 0.92, ledEmissive: 0.55, floodIntensity: 0.0, coneOpacity: 0.0, windowGlow: 0.12, waterSpec: 0.65,
+    envIntensity: 1.05, cloudCover: 0.5, cloudLit: '#ffffff', cloudShade: '#9db3cc', cloudOpacity: 0.92, nightMix: 0.0,
+    bloom: 0.10, bloomThreshold: 1.7, standeeTint: '#ffffff', grade: { sat: 1.06, contrast: 1.05, warm: 0.02 }
   },
   sunset: {
     label: '노을 (Sunset)',
-    skyTop: '#1d275c', skyMid: '#a84f6e', skyHorizon: '#ff965a', skyBot: '#4c324a',
-    fogColor: '#b66c6d', fogDensity: 0.0026,
-    sunColor: '#ff9955', sunIntensity: 2.1, sunPos: [-125, 38, 65],
-    hemiSky: '#ffba92', hemiGround: '#2f3245', hemiIntensity: 0.68,
-    exposure: 1.08, ledEmissive: 1.65, floodIntensity: 0.85, coneOpacity: 0.08, windowGlow: 0.8, waterSpec: 0.85
+    skyTop: '#26336d', skyMid: '#b2587a', skyHorizon: '#ff9a5c', skyBot: '#5a3a52',
+    fogColor: '#b5707a', fogDensity: 0.0019,
+    sunColor: '#ff9955', sunIntensity: 2.7, sunPos: [-125, 38, 65],
+    hemiSky: '#ffba92', hemiGround: '#2f3245', hemiIntensity: 0.22,
+    exposure: 0.98, ledEmissive: 1.65, floodIntensity: 0.85, coneOpacity: 0.035, windowGlow: 0.8, waterSpec: 0.85,
+    envIntensity: 0.9, cloudCover: 0.62, cloudLit: '#ffb27a', cloudShade: '#6b4670', cloudOpacity: 0.95, nightMix: 0.2,
+    bloom: 0.2, bloomThreshold: 1.4, standeeTint: '#ffd9bd', grade: { sat: 1.1, contrast: 1.08, warm: 0.05 }
   },
   night: {
     label: '야간 매치데이 (Night)',
-    skyTop: '#030816', skyMid: '#0a1938', skyHorizon: '#162f60', skyBot: '#050c1d',
-    fogColor: '#0b1830', fogDensity: 0.0028,
-    sunColor: '#7ea8ff', sunIntensity: 0.62, sunPos: [70, 95, 70],
-    hemiSky: '#1e3a6e', hemiGround: '#101828', hemiIntensity: 0.45,
-    exposure: 1.15, ledEmissive: 3.1, floodIntensity: 2.6, coneOpacity: 0.16, windowGlow: 1.9, waterSpec: 1.0
+    skyTop: '#030816', skyMid: '#0a1938', skyHorizon: '#18336a', skyBot: '#050c1d',
+    fogColor: '#0b1830', fogDensity: 0.0015,
+    sunColor: '#8fb2ff', sunIntensity: 0.7, sunPos: [70, 95, 70],
+    hemiSky: '#1e3a6e', hemiGround: '#101828', hemiIntensity: 0.14,
+    exposure: 0.95, ledEmissive: 3.1, floodIntensity: 2.6, coneOpacity: 0.05, windowGlow: 1.9, waterSpec: 1.0,
+    envIntensity: 0.32, cloudCover: 0.38, cloudLit: '#42598f', cloudShade: '#0b1630', cloudOpacity: 0.55, nightMix: 1.0,
+    bloom: 0.3, bloomThreshold: 1.25, standeeTint: '#8aa6e0', grade: { sat: 1.04, contrast: 1.1, warm: -0.03 }
   }
 };
 

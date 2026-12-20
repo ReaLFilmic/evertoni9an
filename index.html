@@ -9,7 +9,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
   }
 }
 </script>
@@ -54,6 +55,7 @@
     <button class="tbtn" data-time="sunset">2 노을</button>
     <button class="tbtn" data-time="night">3 야간</button>
     <button class="tbtn" id="viewBtn">V 3인칭</button>
+    <button class="tbtn" id="qualityBtn" title="G 키로도 변경">G 그래픽: 높음</button>
     <button class="tbtn" id="muteBtn">🔊 사운드</button>
     <button class="tbtn" id="helpBtn">? 도움말</button>
   </div>
@@ -70,6 +72,7 @@
   <div><span class="hk">F</span>프리킥 미니게임 시작</div>
   <div><span class="hk">Q / ESC</span>모달 · 미니게임 · 드론 종료</div>
   <div><span class="hk">1 / 2 / 3</span>낮 / 노을 / 야간 매치데이</div>
+  <div><span class="hk">G</span>그래픽 품질 (울트라 / 높음 / 낮음)</div>
 </div>
 
 <div id="crosshair"></div>
@@ -99,6 +102,7 @@
 
 <!-- Legend / Exhibit Modal -->
 <div id="infoModal">
+  <img id="modalPhoto" alt="" />
   <div class="modal-header">
     <div style="display:flex;align-items:center;gap:12px;">
       <div class="modal-num" id="modalNum">#3</div>

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG, INTERACTABLES, TIME_PRESETS, addCollider, getGroundHeight } from '../config.js';
 import { EXTRA_LOCKER_SQUAD, LEGENDS_DATA } from '../characters/legends.js';
 import {
@@ -16,11 +17,14 @@ import {
   ledBlueMat,
   scene,
   silverMetalMat,
+  concreteMat,
   silverRoofMat,
+  stadiumConcreteDark,
   stonePlazaMat,
   whiteStepMat,
   worldState,
 } from '../engine/renderer.js';
+import { makeFacadePair, makeGrassMaterial, makeRoofPanels, makeWaterNormal } from '../engine/photoreal.js';
 import {
   makeEmblemTexture,
   makeFloorArrowTexture,
@@ -37,6 +41,7 @@ import {
   makeTacticsBoardTexture,
   makeTimelineTexture,
   makeWaterTexture,
+  loadTextureWithFallback,
   makeWoodFloorTexture,
   seededRand,
 } from '../engine/textures.js';
@@ -67,10 +72,10 @@ quayCoping.position.set(0, 0.13, 105.0);
 scene.add(quayCoping);
 
 // Dock Water Surface (z > 105)
-worldState.waterTex = makeWaterTexture();
+worldState.waterTex = makeWaterNormal(); // main.js 가 offset 을 흘려 보내 물결이 움직이게 한다
 export const waterMat = new THREE.MeshStandardMaterial({
-  color: '#0e3c5c', roughness: 0.16, metalness: 0.55,
-  bumpMap: worldState.waterTex, bumpScale: 0.22, transparent: true, opacity: 0.92
+  color: '#0a2a40', roughness: 0.07, metalness: 0.0,
+  normalMap: worldState.waterTex, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.0
 });
 worldState.waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(600, 260, 48, 24), waterMat);
 worldState.waterMesh.rotation.x = -Math.PI / 2;
@@ -285,7 +290,8 @@ louvers.instanceMatrix.needsUpdate = true;
 shellGroup.add(louvers);
 
 // Symmetrical Facade Crest Reliefs (Everton Emblem with EST. 1878)
-export const emblemTex = makeEmblemTexture();
+// assets/textures/crest.png (투명 배경 PNG)를 넣으면 외벽·바닥 엠블럼이 그 이미지로 교체된다. 없으면 내장 임시 마크를 쓴다.
+export const emblemTex = loadTextureWithFallback('./assets/textures/crest.png', makeEmblemTexture(), { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, colorSpace: THREE.SRGBColorSpace });
 export const emblemMat = new THREE.MeshStandardMaterial({ map: emblemTex, transparent: true, roughness: 0.35, metalness: 0.25 });
 export function addEmblemRelief(x, y, z, rotY, size = 10.5) {
   const g = new THREE.Group();
@@ -386,8 +392,11 @@ export function buildCurvedRoof() {
   rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   rGeo.setIndex(indices);
   rGeo.computeVertexNormals();
+  const panels = makeRoofPanels();
+  panels.albedo.repeat.set(14, 5); panels.normal.repeat.set(14, 5);
   const roofMesh = new THREE.Mesh(rGeo, new THREE.MeshStandardMaterial({
-    color: '#c8d1dc', roughness: 0.26, metalness: 0.85, side: THREE.DoubleSide
+    color: '#dfe3e8', map: panels.albedo, normalMap: panels.normal, normalScale: new THREE.Vector2(0.6, 0.6),
+    roughness: 0.46, metalness: 0.62, side: THREE.DoubleSide
   }));
   roofMesh.castShadow = true; roofMesh.receiveShadow = true;
   roofGroup.add(roofMesh);
@@ -410,11 +419,11 @@ export function buildCurvedRoof() {
     const tu = i / 24;
     const [ixp, izp] = perimeterPt(tu, 55, 37);
     const [oxp, ozp] = perimeterPt(tu, 101, 77);
-    const mid = new THREE.Vector3((ixp + oxp) / 2, 34.4, (izp + ozp) / 2);
+    const mid = new THREE.Vector3((ixp + oxp) / 2, 32.4, (izp + ozp) / 2);
     const len = Math.hypot(oxp - ixp, ozp - izp);
     const rib = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.35, len), darkSteelMat);
     rib.position.copy(mid);
-    rib.lookAt(oxp, 28.0, ozp);
+    rib.lookAt(oxp, 25.6, ozp);
     roofGroup.add(rib);
   }
   shellGroup.add(roofGroup);
@@ -469,32 +478,35 @@ export function buildDockBackground() {
     addCollider(x - 1.6, x + 1.6, z - 1.6, z + 1.6, -2, 40, 'dock_crane');
   });
 
-  // Liverpool City Skyline Ring (distant glowing windows)
-  const winTex = makeSkylineWindowTexture();
+  // 리버풀 부두 배후 시가지: 실제 브램리 무어 도크 주변은 고층 타워가 아니라 낮은 벽돌 창고·석조 건물이 대부분이다.
+  // 멀리 갈수록 대기 안개(FogExp2)에 묻혀 푸르스름하게 사라진다.
+  const facade = makeFacadePair();
   const skyRand = seededRand(888);
-  const winMat = new THREE.MeshStandardMaterial({
-    color: '#1b2638', map: winTex, emissive: '#ffd580', emissiveMap: winTex,
-    emissiveIntensity: TIME_PRESETS.day.windowGlow, roughness: 0.55, metalness: 0.35
+  const bldMats = ['#9a6a58', '#8c8a86', '#a8917f', '#78808c', '#8d6252'].map((col) => {
+    const m = new THREE.MeshStandardMaterial({
+      color: col, map: facade.map, emissive: '#ffffff', emissiveMap: facade.emissive,
+      emissiveIntensity: TIME_PRESETS.day.windowGlow, roughness: 0.92, metalness: 0.0
+    });
+    WINDOW_MATS.push(m);
+    return m;
   });
-  WINDOW_MATS.push(winMat);
-  for (let i = 0; i < 42; i++) {
-    const ang = (i / 42) * Math.PI * 2;
-    // keep southern river view slightly open
-    if (Math.sin(ang) > 0.72) continue;
-    const dist = 235 + skyRand() * 125;
+  const roofMatLow = new THREE.MeshStandardMaterial({ color: '#3c424c', roughness: 0.85 });
+  for (let i = 0; i < 64; i++) {
+    const ang = (i / 64) * Math.PI * 2 + (skyRand() - 0.5) * 0.05;
+    if (Math.sin(ang) > 0.74) continue; // 남쪽(머지강 방향)은 열어 둔다
+    const dist = 235 + skyRand() * 150;
     const bx = Math.cos(ang) * dist;
     const bz = Math.sin(ang) * dist;
-    const bw = 14 + skyRand() * 22;
-    const bd = 14 + skyRand() * 20;
-    const bh = 28 + skyRand() * 92;
-    const bld = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), winMat);
+    const bw = 20 + skyRand() * 30;
+    const bd = 16 + skyRand() * 24;
+    const bh = 11 + Math.pow(skyRand(), 1.8) * 48;
+    const bld = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), bldMats[Math.floor(skyRand() * bldMats.length)]);
     bld.position.set(bx, bh / 2 - 2, bz);
+    bld.rotation.y = -ang + (skyRand() - 0.5) * 0.3;
     bgGroup.add(bld);
-    if (bh > 80) {
-      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 14, 6), darkSteelMat);
-      ant.position.set(bx, bh + 5, bz);
-      bgGroup.add(ant);
-    }
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(bw * 1.02, 1.2, bd * 1.02), roofMatLow);
+    cap.position.set(bx, bh - 1.4, bz); cap.rotation.y = bld.rotation.y;
+    bgGroup.add(cap);
   }
   scene.add(bgGroup);
 }
@@ -654,10 +666,11 @@ for (const cz of [41.9, 48.1]) {
 }
 
 // === NATURAL GRASS PITCH (105 × 68m + apron 116 × 77m) ===
-export const pitchTex = makePitchTexture();
+export const pitchMat = makeGrassMaterial();
+export const pitchTex = pitchMat.map; // 미니 전술판 등에서 재사용
 export const pitchMesh = new THREE.Mesh(
-  new THREE.PlaneGeometry(116, 77),
-  new THREE.MeshStandardMaterial({ map: pitchTex, roughness: 0.88, metalness: 0.02 })
+  new THREE.PlaneGeometry(116, 77, 1, 1),
+  pitchMat
 );
 pitchMesh.rotation.x = -Math.PI / 2;
 pitchMesh.position.set(0, 0.015, 0);
@@ -767,8 +780,19 @@ addCollider(6.2, 58, 37.8, 39.2, -1, 5, 'led_se');
 
 // === MULTI-TIER ROYAL BLUE SEATING BOWL (THREE.InstancedMesh!) ===
 // Steep iconic single-tier BLUE WALL at the West End (behind free-kick target goal!)
-export const seatGeo = new THREE.BoxGeometry(0.76, 0.44, 0.72);
-export const seatMatBase = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.65, metalness: 0.08 });
+// 접이식 스타디움 의자: 좌판 + 살짝 젖혀진 등받이 + 양옆 팔걸이 (로컬 +Z 가 피치 방향)
+function buildSeatGeometry() {
+  const pan = new THREE.BoxGeometry(0.50, 0.07, 0.46); pan.translate(0, 0.12, 0.08);
+  const back = new THREE.BoxGeometry(0.50, 0.46, 0.06); back.rotateX(-0.14); back.translate(0, 0.37, -0.17);
+  const armL = new THREE.BoxGeometry(0.035, 0.05, 0.36); armL.translate(-0.262, 0.23, 0.02);
+  const armR = armL.clone(); armR.translate(0.524, 0, 0);
+  const post = new THREE.BoxGeometry(0.34, 0.16, 0.05); post.translate(0, 0.01, -0.05);
+  const g = mergeGeometries([pan, back, armL, armR, post]);
+  g.computeVertexNormals();
+  return g;
+}
+export const seatGeo = buildSeatGeometry();
+export const seatMatBase = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.46, metalness: 0.0 });
 export const seatTransforms = [];
 export const seatColors = [];
 export const cRoyal = new THREE.Color('#0044c9');
@@ -779,7 +803,7 @@ export const cSky = new THREE.Color('#1d6cf0');
 export function addConcreteRiserBlock(cx, cz, w, d, yBot, yTop) {
   const m = new THREE.Mesh(
     new THREE.BoxGeometry(w, yTop - yBot, d),
-    new THREE.MeshStandardMaterial({ color: '#1b263c', roughness: 0.85 })
+    stadiumConcreteDark
   );
   m.position.set(cx, (yBot + yTop) / 2, cz);
   m.receiveShadow = true;
@@ -792,13 +816,13 @@ for (let r = 0; r < wRows; r++) {
   const x = -59.5 - r * 1.24;
   const y = 1.6 + r * 1.04;
   // riser concrete step
-  const riser = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.05, 76), new THREE.MeshStandardMaterial({ color: '#13203b', roughness: 0.9 }));
+  const riser = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.05, 76), concreteMat);
   riser.position.set(x - 0.1, y - 0.52, 0); bowlGroup.add(riser);
-  for (let z = -36; z <= 36; z += 1.48) {
+  for (let z = -36; z <= 36; z += 0.62) {
     if (Math.abs(Math.abs(z) - 18) < 1.1 || Math.abs(z) < 1.1) continue; // stair aisles
     const dummy = new THREE.Matrix4();
     qRot.setFromAxisAngle(yAxis, Math.PI / 2);
-    dummy.compose(new THREE.Vector3(x, y + 0.25, z), qRot, new THREE.Vector3(1.18, 1.0, 1.0));
+    dummy.compose(new THREE.Vector3(x, y + 0.25, z), qRot, new THREE.Vector3(1, 1, 1));
     seatTransforms.push(dummy);
     // White mosaic spelling subtle "EFC" / band on the Blue Wall!
     const isBand = (r === 13 || r === 14) && Math.abs(z) < 28;
@@ -814,13 +838,13 @@ for (let r = 0; r < 24; r++) {
   const tierGap = r >= 12 ? 3.2 : 0;
   const x = 59.5 + r * 1.32 + tierGap * 0.4;
   const y = 1.6 + r * 1.05 + tierGap;
-  const riser = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.08, 76), new THREE.MeshStandardMaterial({ color: '#13203b', roughness: 0.9 }));
+  const riser = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.08, 76), concreteMat);
   riser.position.set(x + 0.1, y - 0.54, 0); bowlGroup.add(riser);
-  for (let z = -36; z <= 36; z += 1.56) {
+  for (let z = -36; z <= 36; z += 0.62) {
     if (Math.abs(Math.abs(z) - 20) < 1.1) continue;
     const dummy = new THREE.Matrix4();
     qRot.setFromAxisAngle(yAxis, -Math.PI / 2);
-    dummy.compose(new THREE.Vector3(x, y + 0.25, z), qRot, new THREE.Vector3(1.18, 1.0, 1.0));
+    dummy.compose(new THREE.Vector3(x, y + 0.25, z), qRot, new THREE.Vector3(1, 1, 1));
     seatTransforms.push(dummy);
     seatColors.push(r === 12 ? cWhite : (r % 4 === 0 ? cNavy : cRoyal));
   }
@@ -834,9 +858,9 @@ for (let r = 0; r < 24; r++) {
   const tierGap = r >= 12 ? 3.0 : 0;
   const z = -40.5 - r * 1.25;
   const y = 1.8 + r * 1.04 + tierGap;
-  const riser = new THREE.Mesh(new THREE.BoxGeometry(114, 1.05, 1.3), new THREE.MeshStandardMaterial({ color: '#13203b', roughness: 0.9 }));
+  const riser = new THREE.Mesh(new THREE.BoxGeometry(114, 1.05, 1.3), concreteMat);
   riser.position.set(0, y - 0.52, z); bowlGroup.add(riser);
-  for (let x = -54; x <= 54; x += 1.78) {
+  for (let x = -54; x <= 54; x += 0.64) {
     if (Math.abs(Math.abs(x) - 24) < 1.2 || Math.abs(x) < 1.2) continue;
     const dummy = new THREE.Matrix4();
     dummy.makeTranslation(x, y + 0.25, z);
@@ -852,13 +876,13 @@ nFascia.position.set(0, 15.9, -55.0); bowlGroup.add(nFascia);
 for (let r = 0; r < 16; r++) {
   const z = 56.5 + r * 1.1;
   const y = 13.0 + r * 1.08;
-  const riser = new THREE.Mesh(new THREE.BoxGeometry(116, 1.08, 1.2), new THREE.MeshStandardMaterial({ color: '#13203b', roughness: 0.9 }));
+  const riser = new THREE.Mesh(new THREE.BoxGeometry(116, 1.08, 1.2), concreteMat);
   riser.position.set(0, y - 0.54, z); bowlGroup.add(riser);
-  for (let x = -54; x <= 54; x += 1.85) {
+  for (let x = -54; x <= 54; x += 0.64) {
     if (Math.abs(Math.abs(x) - 24) < 1.2) continue;
     const dummy = new THREE.Matrix4();
     qRot.setFromAxisAngle(yAxis, Math.PI);
-    dummy.compose(new THREE.Vector3(x, y + 0.25, z), qRot, new THREE.Vector3(1.18, 1.0, 1.0));
+    dummy.compose(new THREE.Vector3(x, y + 0.25, z), qRot, new THREE.Vector3(1, 1, 1));
     seatTransforms.push(dummy);
     seatColors.push(r % 4 === 0 ? cWhite : (r % 2 === 0 ? cRoyal : cNavy));
   }
@@ -869,10 +893,13 @@ sBalconyFascia.position.set(0, 12.6, 55.6); bowlGroup.add(sBalconyFascia);
 
 // Build InstancedMesh for ALL stadium seats (thousands of seats, 1 draw call!)
 export const seatsInst = new THREE.InstancedMesh(seatGeo, seatMatBase, seatTransforms.length);
+const seatVar = seededRand(31337), seatTmp = new THREE.Color();
 for (let i = 0; i < seatTransforms.length; i++) {
   seatsInst.setMatrixAt(i, seatTransforms[i]);
-  seatsInst.setColorAt(i, seatColors[i]);
+  // 사출 성형 의자의 미세한 색 편차 — 균일한 CG 느낌을 깬다
+  seatsInst.setColorAt(i, seatTmp.copy(seatColors[i]).offsetHSL((seatVar() - 0.5) * 0.012, (seatVar() - 0.5) * 0.07, (seatVar() - 0.5) * 0.05));
 }
+seatsInst.receiveShadow = true;
 seatsInst.instanceMatrix.needsUpdate = true;
 if (seatsInst.instanceColor) seatsInst.instanceColor.needsUpdate = true;
 bowlGroup.add(seatsInst);

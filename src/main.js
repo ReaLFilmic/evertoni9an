@@ -9,7 +9,8 @@ import {
   getFloorMaterialAt,
   getGroundHeight,
 } from './config.js';
-import { LEGEND_ACTORS, animateLegendPose, createPlayerModel } from './characters/legends.js';
+import { LEGEND_ACTORS, animateLegendPose, createPlayerModel, setStandeeTint, updateLegendBillboards } from './characters/legends.js';
+import { QUALITY_LABEL, QUALITY_LEVELS, applyPresetToPost, fx, monitorPerformance, renderFrame, resizePost, setQuality } from './engine/postfx.js';
 import {
   DYNAMIC_LEDS,
   FLOOD_LIGHTS,
@@ -17,6 +18,7 @@ import {
   LAMP_LIGHTS,
   VOLUMETRIC_CONES,
   WINDOW_MATS,
+  applyLightingMood,
   camera,
   canvas,
   hemiLight,
@@ -25,6 +27,7 @@ import {
   scene,
   starsMat,
   sunLight,
+  updateSky,
   worldState,
 } from './engine/renderer.js';
 import {
@@ -366,7 +369,7 @@ function showToast(msg) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2300);
 }
 
-function setTimeMode(mode) {
+function setTimeMode(mode, silent = false) {
   const p = TIME_PRESETS[mode];
   if (!p) return;
   worldState.currentTimeMode = mode;
@@ -393,8 +396,13 @@ function setTimeMode(mode) {
     worldState.waterMesh.material.emissive.set(mode === 'night' ? '#07224a' : mode === 'sunset' ? '#3d2224' : '#000000');
     worldState.waterMesh.material.emissiveIntensity = mode === 'night' ? 0.85 : mode === 'sunset' ? 0.35 : 0.0;
   }
+  if (worldState.waterMesh) {
+    worldState.waterMesh.material.envMapIntensity = 1.0;
+  }
+  applyPresetToPost(p);
+  setStandeeTint(p.standeeTint, p.sunPos, p.sunIntensity);
   document.querySelectorAll('[data-time]').forEach(btn => btn.classList.toggle('active', btn.dataset.time === mode));
-  showToast(`조명 전환: ${p.label}`);
+  if (!silent) showToast(`조명 전환: ${p.label}`);
 }
 
 function openLegendModal(leg) {
@@ -409,6 +417,9 @@ function openLegendModal(leg) {
   document.getElementById('modalBody').textContent = leg.bio;
   document.getElementById('modalQuote').textContent = leg.comment;
   document.getElementById('modalHintLeft').textContent = '마우스 드래그로 360° 회전 구경';
+  const photo = document.getElementById('modalPhoto');
+  if (leg.portrait) { photo.src = leg.portrait; photo.alt = leg.nameEn; photo.classList.add('show'); }
+  else photo.classList.remove('show');
   document.getElementById('infoModal').classList.add('open');
   document.getElementById('interactPrompt').style.display = 'none';
   document.getElementById('crosshair').style.display = 'none';
@@ -425,6 +436,7 @@ function openExhibitModal(info) {
   document.getElementById('modalBody').textContent = info.body;
   document.getElementById('modalQuote').textContent = info.quote;
   document.getElementById('modalHintLeft').textContent = '전시물 클로즈업 감상 중';
+  document.getElementById('modalPhoto').classList.remove('show');
   document.getElementById('infoModal').classList.add('open');
   document.getElementById('interactPrompt').style.display = 'none';
   document.getElementById('crosshair').style.display = 'none';
@@ -513,6 +525,14 @@ document.getElementById('muteBtn').addEventListener('click', () => {
   AudioSys.setMuted(!AudioSys.muted);
   document.getElementById('muteBtn').textContent = AudioSys.muted ? '🔇 음소거' : '🔊 사운드';
 });
+function cycleQuality(manual = true) {
+  const next = QUALITY_LEVELS[(QUALITY_LEVELS.indexOf(fx.quality) + 1) % QUALITY_LEVELS.length];
+  if (manual) fx.auto = false;
+  setQuality(next);
+  document.getElementById('qualityBtn').textContent = `G 그래픽: ${QUALITY_LABEL[fx.quality]}`;
+  showToast(`그래픽 품질: ${QUALITY_LABEL[fx.quality]}`);
+}
+document.getElementById('qualityBtn').addEventListener('click', () => cycleQuality(true));
 document.getElementById('helpBtn').addEventListener('click', () => document.getElementById('helpPanel').classList.toggle('open'));
 document.getElementById('interactPrompt').addEventListener('click', () => triggerNearestInteract());
 
@@ -531,6 +551,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Digit1') { AudioSys.init(); setTimeMode('day'); }
   if (e.code === 'Digit2') { AudioSys.init(); setTimeMode('sunset'); }
   if (e.code === 'Digit3') { AudioSys.init(); setTimeMode('night'); }
+  if (e.code === 'KeyG') cycleQuality(true);
   if (e.code === 'Escape' || (e.code === 'KeyQ' && (state === 'minigame' || state === 'drone' || state === 'legend' || state === 'inspect'))) {
     closeModalsToExplore(); return;
   }
@@ -715,7 +736,7 @@ function drawMinimap() {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  resizePost();
 });
 
 
@@ -946,10 +967,22 @@ function animate(now) {
     }
   }
 
-  renderer.render(scene, camera);
+  // 실내/실외 조명 분위기 (하늘빛 환경광은 실외에서만)
+  const indoorNow = ['fanshop', 'museum', 'locker', 'tunnel', 'concourse'].includes(currentZoneId) && state !== 'title' && state !== 'drone' ? 1 : 0;
+  worldState.indoor += (indoorNow - worldState.indoor) * Math.min(1, dt * 4);
+  applyLightingMood();
+  updateSky(elapsed, camera.position);
+  updateLegendBillboards(camera, elapsed);
+  monitorPerformance(dt, (lvl, fps) => {
+    document.getElementById('qualityBtn').textContent = `G 그래픽: ${QUALITY_LABEL[lvl]}`;
+    showToast(`프레임이 낮아 그래픽을 '${QUALITY_LABEL[lvl]}'(으)로 자동 조정했어요 (${fps.toFixed(0)}fps)`);
+  });
+  renderFrame(now);
   if (state !== 'title') drawMinimap();
 }
 
+setQuality('high');
+setTimeMode('day', true);
 // Initialize initial camera & start loop
 camera.position.set(0, 14, 124);
 camera.lookAt(0, 14, 0);
