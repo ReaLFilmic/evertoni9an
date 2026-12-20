@@ -91,10 +91,12 @@ export const worldState = {
 
 // Shared Materials Library
 export const brickTextures = makeBrickTextures();
+// README에 안내된 대로 assets/textures/brick.png 가 있으면 벽돌 색상 맵만 교체한다 (없으면 내장 텍스처 유지).
+loadTextureWithFallback('./assets/textures/brick.png', brickTextures.colorTex, { repeat: [16, 4], colorSpace: THREE.SRGBColorSpace });
 export const brickMat = new THREE.MeshStandardMaterial({
   map: brickTextures.colorTex, bumpMap: brickTextures.bumpTex, bumpScale: 0.16, roughness: 0.88, metalness: 0.04
 });
-export const stonePlazaMap = loadTextureWithFallback('./assets/textures/plaza.png', makeStonePlazaTexture(), { repeat: [26, 26], colorSpace: THREE.SRGBColorSpace });
+export const stonePlazaMap = loadTextureWithFallback('./assets/textures/plaza.png', makeStonePlazaTexture(), { repeat: [26, 19.5], colorSpace: THREE.SRGBColorSpace });
 export const stonePlazaMat = new THREE.MeshStandardMaterial({ map: stonePlazaMap, roughness: 0.82, metalness: 0.05 });
 export const whiteStepMat = new THREE.MeshStandardMaterial({ color: '#e8edf3', roughness: 0.65, metalness: 0.06 });
 export const darkSteelMat = new THREE.MeshStandardMaterial({ color: '#1b2433', roughness: 0.38, metalness: 0.78 });

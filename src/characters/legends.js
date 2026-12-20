@@ -100,10 +100,10 @@ const LEGEND_CUTOUT_FILES = {
   '덩컨 퍼거슨': './assets/legends/ferguson.png',
 };
 
-function attachLegendCutoutStandee(targetGroup, leg) {
+function attachLegendCutoutStandee(group, leg) {
   const url = LEGEND_CUTOUT_FILES[leg.nameKo];
-  if (!url || !targetGroup) return;
-  const loader = new THREE.TextureLoader();
+  if (!url) return;
+  // 이미지가 로드되기 전/실패 시에는 숨겨 두고, 로드에 성공했을 때만 표시한다.
   const standee = new THREE.Mesh(
     new THREE.PlaneGeometry(1.18, 1.78),
     new THREE.MeshBasicMaterial({
@@ -115,22 +115,21 @@ function attachLegendCutoutStandee(targetGroup, leg) {
   standee.position.set(0, 0.92, 0.68);
   standee.name = 'legendCutoutStandee';
   standee.visible = false;
-  loader.load(
+  group.add(standee);
+
+  new THREE.TextureLoader().load(
     url,
     (loaded) => {
       loaded.colorSpace = THREE.SRGBColorSpace;
-      loaded.needsUpdate = true;
       standee.material.map = loaded;
       standee.material.needsUpdate = true;
       standee.visible = true;
     },
     undefined,
-    () => {
-      standee.visible = false;
-    }
+    () => { standee.visible = false; }
   );
-  targetGroup.add(standee);
 }
+
 export function createPlayerModel(legend) {
   const root = new THREE.Group();
   const s = legend.scale || 1.0;
@@ -238,8 +237,8 @@ export function createPlayerModel(legend) {
   label.position.y = 2.38;
   root.add(label);
 
+  attachLegendCutoutStandee(root, legend);
   root.scale.setScalar(s);
-    attachLegendCutoutStandee(root, leg);
   return { group: root, parts: { bodyPivot, headPivot, armL, armR, legL, legR, ring, label } };
 }
 
@@ -280,13 +279,14 @@ export function animateLegendPose(actor, t) {
       headPivot.rotation.y = Math.sin(ph * 1.1) * 0.45;
       bodyPivot.position.y = 0.92 + Math.abs(Math.sin(ph * 1.5)) * 0.025;
       break;
-    case 'celebration': // Tim Cahill jump & corner-flag shadow boxing!
+    case 'celebration': { // Tim Cahill jump & corner-flag shadow boxing!
       const hop = Math.max(0, Math.sin(ph * 4.2));
       bodyPivot.position.y = 0.92 + hop * 0.22;
       armR.rotation.set(-1.35 + Math.sin(ph * 11.0) * 0.65, 0.2, 0.2);
       armL.rotation.set(-1.1 + Math.cos(ph * 11.0) * 0.45, -0.2, -0.25);
       legL.rotation.x = -hop * 0.35; legR.rotation.x = hop * 0.28;
       break;
+    }
     case 'roar': // Big Dunc fist pump roar & fan wave
       armR.rotation.set(-2.3 + Math.sin(ph * 5.0) * 0.28, 0, 0.22);
       armL.rotation.set(-1.6 + Math.cos(ph * 2.5) * 0.2, 0, -0.35);

@@ -237,6 +237,10 @@ for (const [cx, cz] of [[-90, 66], [90, 66], [-90, -66], [90, -66]]) {
   drum.position.set(cx, 11.1, cz);
   drum.castShadow = true; drum.receiveShadow = true;
   shellGroup.add(drum);
+  // 원통이 벽 충돌체 밖으로 튀어나온 부분(남/북 쪽 캡, 동/서 쪽 옆면)을 막아 통과하지 못하게 한다.
+  const sxd = Math.sign(cx), szd = Math.sign(cz);
+  addCollider(cx - 4, cx + 4, szd > 0 ? 77.8 : -79.6, szd > 0 ? 79.6 : -77.8, -1, 28, 'drum_cap');
+  addCollider(sxd > 0 ? 102 : -103.5, sxd > 0 ? 103.5 : -102, cz - 4, cz + 4, -1, 28, 'drum_side');
 }
 
 // Horizontal Concrete Trim Bands & Upper Navy/Charcoal Vertical Louvers (y = 22..28)
@@ -306,6 +310,7 @@ export const portalGroup = new THREE.Group();
 export const pPillarL = new THREE.Mesh(new THREE.BoxGeometry(2.4, 16.2, 6.2), darkSteelMat);
 pPillarL.position.set(-16.2, 14.1, 77.5); pPillarL.castShadow = true;
 export const pPillarR = pPillarL.clone(); pPillarR.position.x = 16.2;
+for (const px of [-16.2, 16.2]) addCollider(px - 1.25, px + 1.25, 74.4, 80.7, 4, 24, 'portal_pillar');
 export const pBeam = new THREE.Mesh(new THREE.BoxGeometry(36.0, 2.2, 6.8), darkSteelMat);
 pBeam.position.set(0, 22.0, 77.6); pBeam.castShadow = true;
 export const pCanopy = new THREE.Mesh(new THREE.BoxGeometry(37.5, 0.75, 5.2), silverRoofMat);
@@ -440,6 +445,7 @@ export function buildDockBackground() {
     const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 1.5, 2.2, d + 1.5), whRoofMat);
     roof.position.set(x, h + 1.1, z);
     bgGroup.add(body, roof);
+    addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, -2, h + 4, 'dock_warehouse');
   });
   // Historic hydraulic clock tower chimney silhouette
   const tower = new THREE.Mesh(new THREE.BoxGeometry(10, 44, 10), whMat);
@@ -449,6 +455,7 @@ export function buildDockBackground() {
   const clockFace = new THREE.Mesh(new THREE.CircleGeometry(2.6, 16), new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fde68a', emissiveIntensity: 0.4 }));
   clockFace.position.set(-142.8, 36, 10); clockFace.rotation.y = Math.PI / 2;
   bgGroup.add(tower, spire, clockFace);
+  addCollider(-153.2, -142.8, 4.8, 15.2, -2, 50, 'dock_tower');
 
   // Harbour Cranes Silhouettes
   [[-132, 98, 0.2], [134, 96, -0.35]].forEach(([x, z, ry]) => {
@@ -459,6 +466,7 @@ export function buildDockBackground() {
     const cab = new THREE.Mesh(new THREE.BoxGeometry(4.6, 4.2, 6.2), new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.6 })); cab.position.y = 26;
     crane.add(mast, boom, cab); crane.position.set(x, 0, z); crane.rotation.y = ry;
     bgGroup.add(crane);
+    addCollider(x - 1.6, x + 1.6, z - 1.6, z + 1.6, -2, 40, 'dock_crane');
   });
 
   // Liverpool City Skyline Ring (distant glowing windows)
@@ -498,7 +506,7 @@ export const bowlGroup = new THREE.Group();
 scene.add(bowlGroup);
 
 // Concourse Floor Slabs (y = 6.0) — cutout for Players' Tunnel (x:-6..6, z:55..58)
-export const concourseFloorMat = new THREE.MeshStandardMaterial({ color: '#c8d1de', roughness: 0.55, metalness: 0.08 });
+export const concourseFloorMat = new THREE.MeshStandardMaterial({ color: '#c8d1de', roughness: 0.55, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 export function addFloorSlab(minX, maxX, minZ, maxZ, yTop, thickness = 0.5, mat = concourseFloorMat) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(maxX - minX, thickness, maxZ - minZ), mat);
   m.position.set((minX + maxX) / 2, yTop - thickness / 2, (minZ + maxZ) / 2);
@@ -552,8 +560,8 @@ hangSign.position.set(0, 10.4, 71.5); bowlGroup.add(hangSign);
 
 // Concourse Matchday Art Frames flanking Atrium
 export const artSpecs = [
-  [-19, 8.8, 74.6, Math.PI, 'GOODISON PARK', '1892 – 2025 · 133 YEARS', '#0b3d91'],
-  [19, 8.8, 74.6, Math.PI, 'BRAMLEY-MOORE', '52,769 CAPACITY WATERFRONT', '#103b7a'],
+  [-19, 8.8, 74.35, Math.PI, 'GOODISON PARK', '1892 – 2025 · 133 YEARS', '#0b3d91'],
+  [19, 8.8, 74.35, Math.PI, 'BRAMLEY-MOORE', '52,769 CAPACITY WATERFRONT', '#103b7a'],
   [-12, 8.8, 59.0, 0, 'THE BLUE WALL', 'STEEP SINGLE-TIER ATMOSPHERE', '#002880'],
   [12, 8.8, 59.0, 0, 'NIL SATIS', 'NISI OPTIMUM · EST. 1878', '#0a3372'],
 ];
@@ -569,7 +577,7 @@ artSpecs.forEach(([x, y, z, ry, t, s, c]) => {
 export const tunnelGroup = new THREE.Group();
 export const tunSlopeLen = Math.hypot(11, 6);
 export const tunAngle = Math.atan2(6, 11);
-export const tunFloorMat = new THREE.MeshStandardMaterial({ color: '#1b2844', roughness: 0.55 });
+export const tunFloorMat = new THREE.MeshStandardMaterial({ color: '#1b2844', roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 export const tunRamp = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.45, tunSlopeLen + 0.3), tunFloorMat);
 tunRamp.position.set(0, 2.8, 52.5);
 tunRamp.rotation.x = -tunAngle;
@@ -872,8 +880,9 @@ bowlGroup.add(seatsInst);
 // Under-seat concrete skirts sealing corner gaps cleanly
 addConcreteRiserBlock(-78, -55, 38, 34, 0, 26);
 addConcreteRiserBlock(78, -55, 38, 34, 0, 26);
-addConcreteRiserBlock(-78, 56, 38, 34, 0, 26);
-addConcreteRiserBlock(78, 56, 38, 34, 0, 26);
+// 남쪽 두 블록은 콘코스 끝벽(x=±62)보다 바깥에서 시작해야 팬샵·박물관 내부(x=±59~60)를 파고들지 않는다.
+addConcreteRiserBlock(-80.2, 56, 36.4, 34, 0, 26);
+addConcreteRiserBlock(80.2, 56, 36.4, 34, 0, 26);
 
 // === DUAL GIANT SCOREBOARDS (live CanvasTexture updates on goal!) ===
 export const sbCanvas = document.createElement('canvas');
@@ -921,7 +930,7 @@ floodCoords.forEach(([fx, fy, fz], i) => {
   VOLUMETRIC_CONES.push(coneMat);
   const cone = new THREE.Mesh(new THREE.ConeGeometry(16, 44, 16, 1, true), coneMat);
   cone.position.set(fx * 0.68, fy * 0.52, fz * 0.68);
-  cone.lookAt(0, -10, 0); cone.rotateX(Math.PI / 2);
+  cone.lookAt(0, -10, 0); cone.rotateX(-Math.PI / 2);
   bowlGroup.add(cone);
 
   if (i % 2 === 0) {
@@ -954,7 +963,7 @@ export function addExhibitTrigger(id, pos, radius, prompt, info) {
 export const lockerGroup = new THREE.Group();
 scene.add(lockerGroup);
 
-export const lockerFloorMat = new THREE.MeshStandardMaterial({ map: makeWoodFloorTexture(true), roughness: 0.45, metalness: 0.08 });
+export const lockerFloorMat = new THREE.MeshStandardMaterial({ map: makeWoodFloorTexture(true), roughness: 0.45, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 export const lockerWallMat = new THREE.MeshStandardMaterial({ color: '#112140', roughness: 0.6 });
 addFloorSlab(-38.2, -9.8, 38.8, 54.2, 0.0, 0.35, lockerFloorMat);
 addFloorSlab(-38.2, -9.8, 38.8, 54.2, 5.5, 0.35, concCeilingMat);
@@ -1052,6 +1061,9 @@ export function buildLockerBay(x, z, rotY, slot, isHero = false) {
   g.add(back, divL, divR, bench, cushion, shelf, np, jBody, jSleeveL, jSleeveR, shorts, bootL, bootR, towel);
   g.position.set(x, 0, z); g.rotation.y = rotY;
   lockerGroup.add(g);
+  // 락커/벤치를 통과하지 못하게 한다 (로컬 z: 벽쪽 -0.52 ~ 방 안쪽 +0.48, rotY=π면 반대)
+  const front = rotY === 0;
+  addCollider(x - 0.93, x + 0.93, front ? z - 0.52 : z - 0.48, front ? z + 0.48 : z + 0.52, 0, 3.0, 'locker_bay');
 }
 // Place 10 along North wall, 10 along South wall (4m clearance around center!)
 for (let i = 0; i < 8; i++) {
@@ -1072,6 +1084,7 @@ for (let i = 0; i < 8; i++) {
 // Massage/Warmup table on side corner
 export const matPad = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.65, 1.2), new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.65 }));
 matPad.position.set(-14.2, 0.32, 51.6); lockerGroup.add(matPad);
+addCollider(-15.5, -12.9, 51.0, 52.2, 0, 0.8, 'mat_pad');
 
 // ----------------------------------------------------------------
 // 2. CLUB MUSEUM (x: 22..60, z: 58..74, floor y=6, ceil y=11.8)
@@ -1136,13 +1149,13 @@ export function buildTrophyMesh(type) {
 }
 
 export const trophyConfigs = [
-  { x: 35.5, z: 66.0, type: 'league', num: '9×', title: '1부 리그 우승 트로피 (9회)', sub: 'English Top-Flight Champions',
-    body: '에버튼 FC는 1891년 첫 우승을 시작으로 1928(딕시 딘 60골), 1932, 1939, 1963, 1970, 1985, 1987년까지 총 9차례 잉글랜드 최상위 리그를 제패했습니다.',
+  { x: 35.5, z: 66.0, type: 'league', num: '9×', plaque: 'ENGLISH CHAMPIONS', title: '1부 리그 우승 트로피 (9회)', sub: 'English Top-Flight Champions',
+    body: '에버튼 FC는 1891년 첫 우승을 시작으로 1915, 1928(딕시 딘 60골), 1932, 1939, 1963, 1970, 1985, 1987년까지 총 9차례 잉글랜드 최상위 리그를 제패했습니다.',
     quote: '“Nine league titles forged in royal blue excellence.”' },
-  { x: 41.0, z: 66.0, type: 'fa', num: '5×', title: 'FA컵 우승 트로피 (5회)', sub: 'FA Cup Winners · 1906 · 1933 · 1966 · 1984 · 1995',
+  { x: 41.0, z: 66.0, type: 'fa', num: '5×', plaque: 'FA CUP WINNERS', title: 'FA컵 우승 트로피 (5회)', sub: 'FA Cup Winners · 1906 · 1933 · 1966 · 1984 · 1995',
     body: '1906년 첫 FA컵 이후 1933년 딕시 딘, 1966년 극적인 대역전승, 1984년 왓포드전 승리, 1995년 맨유전 클린시트 승리까지 웸블리를 수놓은 5번의 우승.',
     quote: '“Grand Old Team, built for the big Wembley occasions.”' },
-  { x: 46.5, z: 66.0, type: 'euro', num: '1985', title: '유럽 컵위너스컵 (1985)', sub: 'UEFA Cup Winners’ Cup · Rotterdam',
+  { x: 46.5, z: 66.0, type: 'euro', num: '1985', plaque: 'CUP WINNERS’ CUP', title: '유럽 컵위너스컵 (1985)', sub: 'UEFA Cup Winners’ Cup · Rotterdam',
     body: '1985년 로테르담에서 라피드 빈을 3-1로 꺾고 구단 사상 첫 유럽 대항전 정상에 올랐던 황금 세대(네빌 사우스올, 피터 리드, 앤디 그레이, 트레버 스티븐)의 영광.',
     quote: '“Goodison nights led straight to European glory in Rotterdam.”' },
 ];
@@ -1154,7 +1167,7 @@ trophyConfigs.forEach((tr, i) => {
   glass.position.set(tr.x, CONFIG.deckY + 1.98, tr.z); museumGroup.add(glass);
   const brassPlaque = new THREE.Mesh(
     new THREE.PlaneGeometry(1.3, 0.34),
-    new THREE.MeshStandardMaterial({ map: makeSignTexture(tr.num, tr.sub.slice(0, 18), '#714a10', '#fef3c7', '#f0c451', 512, 128) })
+    new THREE.MeshStandardMaterial({ map: makeSignTexture(tr.num, tr.plaque, '#714a10', '#fef3c7', '#f0c451', 512, 128) })
   );
   brassPlaque.position.set(tr.x, CONFIG.deckY + 0.72, tr.z + 1.07); museumGroup.add(brassPlaque);
   const tm = buildTrophyMesh(tr.type);
@@ -1170,9 +1183,9 @@ trophyConfigs.forEach((tr, i) => {
 // Museum Chronicle Timeline Panels along South wall (z = 73.65)
 export const eras = [
   ['1878', '창단 (St Domingo’s)', ['리버풀 세인트 도밍고스 교회에서 창단', '1879년 에버튼 FC로 구단명 변경', '1888년 풋볼 리그 원년 멤버 합류'], '#0038a8', '1878년 창단과 초기 역사'],
+  ['1892', '구디슨 파크의 유산', ['133년간 사랑받은 안식처(1892–2025)', '세계 최초 축구 전용 경기장 중 하나', '수많은 더비와 밤의 기적 무대'], '#1d4ed8', '구디슨 파크 133년'],
   ['1928', '딕시 딘의 60골', ['1927-28 시즌 리그 60골 불멸의 기록', '구디슨 파크의 황금빛 전설 탄생', '에버튼 영구 최다 득점자(383골)'], '#0c4bd6', '딕시 딘 시대'],
   ['1985', '황금의 1980년대', ['하워드 켄달 감독의 최강 블루스', '1984 FA컵·1985 리그 & 컵위너스컵', '1987년 통산 9번째 리그 우승'], '#ca8a04', '1980년대 황금 세대'],
-  ['1892', '구디슨 파크의 유산', ['133년간 사랑받은 안식처(1892–2025)', '세계 최초 축구 전용 경기장 중 하나', '수많은 더비와 밤의 기적 무대'], '#1d4ed8', '구디슨 파크 133년'],
   ['2025', '힐 디킨슨 스타디움', ['브램리 무어 도크 수변 신구장 개장', '52,769석 규모 · 웅장한 블루 월', '2025년 8월 24일 첫 PL 홈경기 승리'], '#2563eb', '힐 디킨슨 스타디움 시대'],
 ];
 eras.forEach(([yr, tt, lines, col, fullTitle], i) => {
@@ -1250,6 +1263,7 @@ kitColors.forEach((kc, idx) => {
   const legL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.0, 0.12), darkSteelMat); legL.position.set(rx - 2.0, CONFIG.deckY + 1.0, 72.5);
   const legR = legL.clone(); legR.position.x = rx + 2.0;
   shopGroup.add(rack, legL, legR);
+  addCollider(rx - 2.1, rx + 2.1, 72.1, 72.9, 5, 9, `shop_rack_${idx}`);
   const fTex = makeJerseyFrontTexture(kc.col, kc.trim);
   const bTex = makeJerseyBackTexture(kc.leg.jerseyName, kc.leg.number, kc.col, kc.trim);
   for (let h = -1.2; h <= 1.2; h += 1.2) {
@@ -1300,6 +1314,7 @@ addExhibitTrigger('shop_goods', [-40.0, 7.2, 63.2], 4.2, '[E] 공식 머천다�
 // Checkout Counter on North-West side
 export const coDeck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 1.05, 1.6), efcBlueMat);
 coDeck.position.set(-54.5, CONFIG.deckY + 0.52, 61.2); shopGroup.add(coDeck);
+addCollider(-57.9, -51.1, 60.4, 62.0, 5, 8, 'shop_checkout');
 export const coSign = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.72, 0.16), new THREE.MeshStandardMaterial({ map: makeSignTexture('CHECKOUT', '', '#002266', '#fff', '#f0c451', 512, 110), emissive: '#1e40af', emissiveIntensity: 0.45 }));
 coSign.position.set(-54.5, CONFIG.deckY + 3.0, 60.5); shopGroup.add(coSign);
 for (const mx of [-55.8, -53.2]) {

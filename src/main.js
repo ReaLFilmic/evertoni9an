@@ -38,6 +38,8 @@ import {
 import { makeFootballTexture } from './engine/textures.js';
 
 // === SECTION: GAMEPLAY & AUDIO ===
+let state = 'title'; // 'title' | 'explore' | 'legend' | 'inspect' | 'minigame' | 'drone'
+
 // --- Web Audio API Procedural Synthesizer (0 external files!) ---
 const AudioSys = {
   ctx: null, muted: false, master: null, ambGain: null, ambFilter: null, currentZoneKind: 'dock',
@@ -139,8 +141,10 @@ const AudioSys = {
 
 // --- Free-Kick / Penalty Minigame ---
 const ballMat = new THREE.MeshStandardMaterial({ map: makeFootballTexture(), roughness: 0.35, metalness: 0.05 });
-const gameBall = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16), ballMat);
+const BALL_RADIUS = 0.24;
+const gameBall = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 20, 16), ballMat);
 gameBall.position.copy(CONFIG.freeKickSpot);
+gameBall.position.y = BALL_RADIUS; // 공이 잔디에 반쯤 파묻히지 않도록 반지름만큼 띄운다
 gameBall.castShadow = true;
 scene.add(gameBall);
 INTERACTABLES.push({
@@ -171,6 +175,7 @@ const aimLineGeo = new THREE.BufferGeometry();
 aimLineGeo.setAttribute('position', new THREE.BufferAttribute(aimLinePts, 3));
 const aimLine = new THREE.Line(aimLineGeo, new THREE.LineBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.9 }));
 aimLine.visible = false;
+aimLine.frustumCulled = false; // 매 프레임 정점이 바뀌므로 컬링 비활성화
 scene.add(aimLine);
 
 // Royal Blue & White Confetti Particle Pool
@@ -189,6 +194,7 @@ confettiGeo.setAttribute('position', new THREE.BufferAttribute(confPos, 3));
 confettiGeo.setAttribute('color', new THREE.BufferAttribute(confCol, 3));
 const confettiPts = new THREE.Points(confettiGeo, new THREE.PointsMaterial({ size: 0.36, vertexColors: true, transparent: true, opacity: 0.95 }));
 confettiPts.visible = false;
+confettiPts.frustumCulled = false; // 초기 바운딩 스피어(y=-99)가 고정되어 꽃가루가 사라지는 문제 방지
 scene.add(confettiPts);
 let confettiTimer = 0;
 function spawnConfetti(origin) {
@@ -218,17 +224,28 @@ const MG = {
   resetTimer: 0
 };
 
+// 조준 가이드와 실제 슛이 같은 속도/커브 값을 쓰도록 한 곳에서 계산한다.
+const CURL_STRENGTH = 9.5;
+function getShotParams(power) {
+  const pwr = Math.max(0.28, power);
+  const spd = 19 + pwr * 18;
+  return {
+    vx: -Math.cos(MG.aimZ) * spd,
+    vy: 4.4 + pwr * 4.8,
+    vz: Math.sin(MG.aimZ) * spd,
+    spin: -MG.aimZ * CURL_STRENGTH,
+  };
+}
+
 function updateAimGuide() {
-  const spd = 21 + MG.power * 15;
-  const vx = -Math.cos(MG.aimZ) * spd;
-  const vz = Math.sin(MG.aimZ) * spd;
-  const vy = 4.6 + MG.power * 4.4;
+  const { vx, vy, vz, spin } = getShotParams(MG.power);
   const p = CONFIG.freeKickSpot;
+  const y0 = BALL_RADIUS;
   for (let i = 0; i < 26; i++) {
     const t = i * 0.055;
     const x = p.x + vx * t;
-    const z = p.z + vz * t + 0.5 * (-MG.aimZ * 8.0) * t * t;
-    const y = Math.max(0.12, p.y + vy * t - 0.5 * 9.81 * t * t);
+    const z = p.z + vz * t + 0.5 * spin * t * t;
+    const y = Math.max(0.12, y0 + vy * t - 0.5 * 9.81 * t * t);
     aimLinePts[i * 3] = x; aimLinePts[i * 3 + 1] = y; aimLinePts[i * 3 + 2] = z;
   }
   aimLineGeo.attributes.position.needsUpdate = true;
@@ -236,6 +253,9 @@ function updateAimGuide() {
 
 function resetFreeKickBall() {
   gameBall.position.copy(CONFIG.freeKickSpot);
+  gameBall.position.y = BALL_RADIUS;
+  gameBall.rotation.set(0, 0, 0);
+  MG.vel.set(0, 0, 0);
   MG.flying = false; MG.charging = false; MG.power = 0; MG.powerDir = 1; MG.scoredThisShot = false; MG.resetTimer = 0;
   document.getElementById('mgPowerBar').style.width = '0%';
   aimLine.visible = state === 'minigame';
@@ -247,10 +267,9 @@ function shootFreeKick() {
   MG.charging = false;
   MG.flying = true;
   MG.shots++;
-  const pwr = Math.max(0.28, MG.power);
-  const spd = 19 + pwr * 18;
-  MG.vel.set(-Math.cos(MG.aimZ) * spd, 4.4 + pwr * 4.8, Math.sin(MG.aimZ) * spd);
-  MG.spin = -MG.aimZ * 9.5; // realistic curl into corner
+  const shot = getShotParams(MG.power);
+  MG.vel.set(shot.vx, shot.vy, shot.vz);
+  MG.spin = shot.spin; // realistic curl into corner
   MG.scoredThisShot = false;
   MG.resetTimer = 3.2;
   aimLine.visible = false;
@@ -273,6 +292,9 @@ const droneCurve = new THREE.CatmullRomCurve3([
   new THREE.Vector3(0, 14, 102),
 ], true);
 let droneT = 0;
+const droneLook = new THREE.Vector3(0, 12, 0);   // 현재 카메라가 바라보는 지점 (부드럽게 보간)
+const droneLookGoal = new THREE.Vector3();
+const DRONE_CENTER = new THREE.Vector3(0, 12, 0);
 let aerialOrbit = false;
 let aerialAngle = 0.45;
 
@@ -334,7 +356,6 @@ function resolveCollisions(nx, nz, y) {
 
 
 // === SECTION: UI & HUD ===
-let state = 'title'; // 'title' | 'explore' | 'legend' | 'inspect' | 'minigame' | 'drone'
 let currentZoneId = 'dock';
 let nearestInteract = null;
 const toastEl = document.getElementById('toast');
@@ -410,6 +431,8 @@ function openExhibitModal(info) {
 }
 
 function closeModalsToExplore() {
+  // 미니게임 도중 나가면 공이 골망 안/필드 위에 그대로 남던 문제 → 항상 프리킥 지점으로 되돌린다.
+  if (state === 'minigame') resetFreeKickBall();
   document.getElementById('infoModal').classList.remove('open');
   document.getElementById('minigameHud').classList.remove('open');
   document.getElementById('droneHud').classList.remove('open');
@@ -424,6 +447,7 @@ function closeModalsToExplore() {
 }
 
 function startMinigame() {
+  if (state === 'title') return;
   if (document.pointerLockElement) document.exitPointerLock();
   closeModalsToExplore();
   state = 'minigame';
@@ -493,7 +517,7 @@ document.getElementById('helpBtn').addEventListener('click', () => document.getE
 document.getElementById('interactPrompt').addEventListener('click', () => triggerNearestInteract());
 
 function triggerNearestInteract() {
-  if (!nearestInteract) return;
+  if (state !== 'explore' || !nearestInteract) return;
   if (nearestInteract.kind === 'legend') openLegendModal(nearestInteract.data);
   else if (nearestInteract.kind === 'exhibit') openExhibitModal(nearestInteract.data);
   else if (nearestInteract.kind === 'minigame') startMinigame();
@@ -545,22 +569,41 @@ canvas.addEventListener('dblclick', () => {
     try { canvas.requestPointerLock(); } catch (_) {}
   }
 });
+// 마우스·터치 공통 시점 회전 (상태별로 의미가 다르다)
+function applyLookDelta(dx, dy, { locked = false } = {}) {
+  if (state === 'explore') {
+    player.yaw -= dx * 0.0038;
+    player.pitch = Math.max(-0.68, Math.min(0.68, player.pitch - dy * 0.0032));
+  } else if (state === 'legend') {
+    legendOrbitYaw -= dx * 0.009;
+    legendOrbitPitch = Math.max(-0.18, Math.min(0.55, legendOrbitPitch + dy * 0.005));
+  } else if (state === 'drone' && aerialOrbit) {
+    aerialAngle -= dx * 0.005;
+  }
+}
+
 window.addEventListener('mousemove', e => {
   if (state === 'explore') {
     const locked = document.pointerLockElement === canvas;
     if (locked || dragging) {
       const dx = locked ? e.movementX : (e.clientX - lastMouse.x);
       const dy = locked ? e.movementY : (e.clientY - lastMouse.y);
-      player.yaw -= dx * 0.0038;
-      player.pitch = Math.max(-0.68, Math.min(0.68, player.pitch - dy * 0.0032));
+      applyLookDelta(dx, dy, { locked });
     }
-  } else if (state === 'legend' && dragging) {
-    legendOrbitYaw -= (e.clientX - lastMouse.x) * 0.009;
-    legendOrbitPitch = Math.max(-0.18, Math.min(0.55, legendOrbitPitch + (e.clientY - lastMouse.y) * 0.005));
-  } else if (state === 'drone' && aerialOrbit && dragging) {
-    aerialAngle -= (e.clientX - lastMouse.x) * 0.005;
+  } else if ((state === 'legend' || (state === 'drone' && aerialOrbit)) && dragging) {
+    applyLookDelta(e.clientX - lastMouse.x, e.clientY - lastMouse.y);
   }
   lastMouse = { x: e.clientX, y: e.clientY };
+});
+
+// 창 포커스를 잃으면(Alt+Tab 등) 눌려 있던 키가 계속 눌린 상태로 남아 캐릭터가 멋대로 걷던 문제 방지
+window.addEventListener('blur', () => {
+  for (const k of Object.keys(keys)) keys[k] = false;
+  dragging = false;
+  if (state === 'minigame' && MG.charging) {
+    MG.charging = false; MG.power = 0; MG.powerDir = 1;
+    document.getElementById('mgPowerBar').style.width = '0%';
+  }
 });
 
 // Touch Mobile Controls (only displayed on touch devices)
@@ -581,13 +624,44 @@ if (isTouch) {
     joyVec.x = (Math.cos(ang) * len) / 34;
     joyVec.y = (Math.sin(ang) * len) / 34;
   }
-  joyBase.addEventListener('touchstart', e => { e.preventDefault(); jActive = true; handleJoy(e.touches[0]); AudioSys.init(); });
-  joyBase.addEventListener('touchmove', e => { e.preventDefault(); if (jActive) handleJoy(e.touches[0]); });
-  joyBase.addEventListener('touchend', () => { jActive = false; joyVec = { x: 0, y: 0 }; joyStick.style.left = '32px'; joyStick.style.top = '32px'; });
-  document.getElementById('mJumpBtn').addEventListener('touchstart', e => { e.preventDefault(); if (player.onGround) { player.velY = CONFIG.jumpSpeed; player.onGround = false; } });
+  function resetJoy() { jActive = false; joyVec = { x: 0, y: 0 }; joyStick.style.left = '32px'; joyStick.style.top = '32px'; }
+  // 점프 버튼 등을 다른 손가락으로 누르는 경우 touches[0]이 엉뚱한 터치가 될 수 있어 targetTouches(이 요소에서 시작한 터치)를 사용한다.
+  joyBase.addEventListener('touchstart', e => { e.preventDefault(); jActive = true; handleJoy(e.targetTouches[0] || e.changedTouches[0]); AudioSys.init(); });
+  joyBase.addEventListener('touchmove', e => { e.preventDefault(); if (jActive && e.targetTouches[0]) handleJoy(e.targetTouches[0]); });
+  joyBase.addEventListener('touchend', e => { if (!e.targetTouches.length) resetJoy(); });
+  joyBase.addEventListener('touchcancel', resetJoy);
+  document.getElementById('mJumpBtn').addEventListener('touchstart', e => { e.preventDefault(); if (state === 'explore' && player.onGround) { player.velY = CONFIG.jumpSpeed; player.onGround = false; } });
   document.getElementById('mInteractBtn').addEventListener('touchstart', e => { e.preventDefault(); triggerNearestInteract(); });
-  document.getElementById('mKickBtn').addEventListener('touchstart', e => { e.preventDefault(); if (state === 'minigame') { if (!MG.flying) MG.charging = true; } else startMinigame(); });
-  document.getElementById('mKickBtn').addEventListener('touchend', () => { if (state === 'minigame' && MG.charging) shootFreeKick(); });
+  const kickBtn = document.getElementById('mKickBtn');
+  kickBtn.addEventListener('touchstart', e => { e.preventDefault(); if (state === 'minigame') { if (!MG.flying) MG.charging = true; } else startMinigame(); });
+  kickBtn.addEventListener('touchend', () => { if (state === 'minigame' && MG.charging) shootFreeKick(); });
+  kickBtn.addEventListener('touchcancel', () => { if (MG.charging) { MG.charging = false; MG.power = 0; MG.powerDir = 1; } });
+
+  // 모바일에는 마우스 드래그가 없으므로 화면 드래그로 시점을 돌릴 수 있게 한다.
+  let lookTouchId = null;
+  let lastTouch = { x: 0, y: 0 };
+  canvas.addEventListener('touchstart', e => {
+    AudioSys.init();
+    if (lookTouchId !== null || state === 'minigame' || state === 'title') return;
+    const t = e.changedTouches[0];
+    lookTouchId = t.identifier;
+    lastTouch = { x: t.clientX, y: t.clientY };
+    dragging = true;
+  }, { passive: true });
+  canvas.addEventListener('touchmove', e => {
+    if (lookTouchId === null) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier !== lookTouchId) continue;
+      applyLookDelta(t.clientX - lastTouch.x, t.clientY - lastTouch.y);
+      lastTouch = { x: t.clientX, y: t.clientY };
+    }
+    e.preventDefault();
+  }, { passive: false });
+  const endLook = e => {
+    for (const t of e.changedTouches) if (t.identifier === lookTouchId) { lookTouchId = null; dragging = false; }
+  };
+  canvas.addEventListener('touchend', endLook);
+  canvas.addEventListener('touchcancel', endLook);
 }
 
 // 2D Canvas Minimap
@@ -653,7 +727,7 @@ const camGoalLook = new THREE.Vector3();
 
 function animate(now) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, (now - lastTime) * 0.001);
+  const dt = Math.max(0, Math.min(0.05, (now - lastTime) * 0.001));
   lastTime = now;
   const elapsed = now * 0.001;
 
@@ -865,7 +939,10 @@ function animate(now) {
       const p = droneCurve.getPointAt(droneT);
       const ahead = droneCurve.getPointAt((droneT + 0.04) % 1);
       camera.position.lerp(p, Math.min(1, dt * 5));
-      camera.lookAt(droneT > 0.65 && droneT < 0.9 ? ahead : new THREE.Vector3(0, 12, 0));
+      // 시선 목표가 바뀔 때 화면이 툭 튀지 않도록 보간한다.
+      droneLookGoal.copy(droneT > 0.65 && droneT < 0.9 ? ahead : DRONE_CENTER);
+      droneLook.lerp(droneLookGoal, Math.min(1, dt * 2.5));
+      camera.lookAt(droneLook);
     }
   }
 

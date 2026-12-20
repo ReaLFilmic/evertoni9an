@@ -554,24 +554,26 @@ export function makeFootballTexture() {
 
 
 
+// 외부 이미지(assets/textures/*.png)가 있으면 사용하고, 없거나 로드에 실패하면 내장 캔버스 텍스처를 그대로 사용한다.
+// (예전 구현은 파일이 없어도 빈 텍스처를 반환해서 해당 면이 검게 렌더링되었다.)
 export function loadTextureWithFallback(url, fallbackTex, opts = {}) {
-  if (!url || typeof THREE === 'undefined' || !THREE.TextureLoader) return fallbackTex;
-  const loader = new THREE.TextureLoader();
-  const tex = loader.load(
+  if (!url || !THREE.TextureLoader) return fallbackTex;
+  const wrapS = opts.wrapS ?? THREE.RepeatWrapping;
+  const wrapT = opts.wrapT ?? THREE.RepeatWrapping;
+  fallbackTex.wrapS = wrapS;
+  fallbackTex.wrapT = wrapT;
+  if (opts.repeat) fallbackTex.repeat.set(opts.repeat[0], opts.repeat[1]);
+  if (opts.colorSpace) fallbackTex.colorSpace = opts.colorSpace;
+
+  new THREE.TextureLoader().load(
     url,
     (loaded) => {
-      loaded.wrapS = opts.wrapS ?? THREE.RepeatWrapping;
-      loaded.wrapT = opts.wrapT ?? THREE.RepeatWrapping;
-      if (opts.repeat) loaded.repeat.set(opts.repeat[0], opts.repeat[1]);
-      if (opts.colorSpace) loaded.colorSpace = opts.colorSpace;
-      loaded.needsUpdate = true;
+      // 로드 성공 시, 같은 Texture 객체의 이미지를 교체해서 이미 만들어진 머티리얼이 그대로 새 이미지를 쓰게 한다.
+      fallbackTex.image = loaded.image;
+      fallbackTex.needsUpdate = true;
     },
     undefined,
-    () => {}
+    () => { /* 파일 없음: 내장 텍스처 유지 */ }
   );
-  tex.wrapS = opts.wrapS ?? THREE.RepeatWrapping;
-  tex.wrapT = opts.wrapT ?? THREE.RepeatWrapping;
-  if (opts.repeat) tex.repeat.set(opts.repeat[0], opts.repeat[1]);
-  if (opts.colorSpace) tex.colorSpace = opts.colorSpace;
-  return tex;
+  return fallbackTex;
 }

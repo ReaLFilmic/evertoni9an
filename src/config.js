@@ -54,9 +54,13 @@ export function getGroundHeight(x, z) {
     return CONFIG.deckY;
   }
   // Grand White Stone Stepped Plaza from z=98 (y=0) to z=86 (y=6)
+  // stadium.js의 24단 계단(단 깊이 0.5m, 단 높이 0.25m)의 디딤면 높이와 정확히 일치시켜 발이 계단에 파묻히지 않게 한다.
   if (z > 86 && z <= 98 && Math.abs(x) <= 62.2) {
-    const t = (98 - z) / 12;
-    return t * CONFIG.deckY;
+    const stepCount = 24;
+    const run = 12 / stepCount;
+    const rise = CONFIG.deckY / stepCount;
+    const i = Math.min(stepCount - 1, Math.floor((98 - z) / run));
+    return (i + 1) * rise;
   }
   // Dock water surface drop
   if (z > 105.2) {
