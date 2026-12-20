@@ -3,29 +3,52 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CONFIG, INTERACTABLES, TIME_PRESETS, addCollider, getGroundHeight } from '../config.js';
 import { EXTRA_LOCKER_SQUAD, LEGENDS_DATA } from '../characters/legends.js';
 import {
+  ARCH_UPLIGHTS,
+  CHANNEL_HALO_MATS,
+  CHANNEL_SIGN_MATS,
   FLOOD_LIGHTS,
   FLOOD_PANELS,
   LAMP_LIGHTS,
+  MAX_ANISO,
+  UPLIGHT_MATS,
   VOLUMETRIC_CONES,
   WINDOW_MATS,
   blueGlassMat,
   brickMat,
+  brickPbr,
+  bronzeMat,
+  charcoalBandMat,
   clearGlassMat,
+  concreteMat,
+  crestReliefMat,
+  curtainGlassMat,
+  curtainGlassPbr,
+  darkGraniteMat,
   darkSteelMat,
   efcBlueMat,
   goldMat,
+  granitePbr,
   ledBlueMat,
+  pewterMat,
+  plinthStoneMat,
+  polycarbonateMat,
+  precastMat,
+  roofPanelMat,
+  roofSoffitMat,
   scene,
   silverMetalMat,
-  concreteMat,
   silverRoofMat,
   stadiumConcreteDark,
   stonePlazaMat,
+  upperClerestoryMat,
   whiteStepMat,
   worldState,
 } from '../engine/renderer.js';
 import { makeFacadePair, makeGrassMaterial, makeRoofPanels, makeWaterNormal } from '../engine/photoreal.js';
 import {
+  loadTextureWithFallback,
+  makeArchitecturalPlaqueTexture,
+  makeChannelLetterTexture,
   makeEmblemTexture,
   makeFloorArrowTexture,
   makeFootballTexture,
@@ -41,13 +64,263 @@ import {
   makeTacticsBoardTexture,
   makeTimelineTexture,
   makeWaterTexture,
-  loadTextureWithFallback,
   makeWoodFloorTexture,
   seededRand,
 } from '../engine/textures.js';
 
+// === SECTION: WORLD-SPACE PBR HELPERS ===
+function cloneTileTex(tex, rx = 1, ry = 1) {
+  const c = tex.clone();
+  c.repeat.set(rx, ry);
+  c.wrapS = c.wrapT = THREE.RepeatWrapping;
+  c.anisotropy = Math.min(16, MAX_ANISO);
+  c.needsUpdate = true;
+  return c;
+}
+
+// 공유 1024px 적갈색 도크 벽돌 & 다크 화강암 월드 UV 머티리얼 (텍스처 캔버스 재생성 없음)
+export const brickWorldMat = new THREE.MeshStandardMaterial({
+  map: cloneTileTex(brickPbr.albedo, 1, 1),
+  normalMap: cloneTileTex(brickPbr.normal, 1, 1),
+  normalScale: new THREE.Vector2(1.12, 1.12),
+  roughnessMap: cloneTileTex(brickPbr.roughness, 1, 1),
+  roughness: 0.94,
+  metalness: 0.02,
+});
+
+export const graniteWorldMat = new THREE.MeshStandardMaterial({
+  map: cloneTileTex(granitePbr.albedo, 1, 1),
+  normalMap: cloneTileTex(granitePbr.normal, 1, 1),
+  normalScale: new THREE.Vector2(1.05, 1.05),
+  roughnessMap: cloneTileTex(granitePbr.roughness, 1, 1),
+  roughness: 0.84,
+  metalness: 0.04,
+});
+
+// BoxGeometry 각 면의 실제 미터 크기에 맞춰 UV 타일링을 자동 적용해 벽돌 늘어남 방지
+export function makeWorldBoxGeo(w, h, d, tileW = 6.4, tileH = 4.2) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const uv = g.attributes.uv;
+  const nrm = g.attributes.normal;
+  for (let i = 0; i < uv.count; i++) {
+    const nx = Math.abs(nrm.getX(i));
+    const ny = Math.abs(nrm.getY(i));
+    let u = uv.getX(i), v = uv.getY(i);
+    if (nx > 0.5) {
+      u *= d / tileW;
+      v *= h / tileH;
+    } else if (ny > 0.5) {
+      u *= w / tileW;
+      v *= d / tileW;
+    } else {
+      u *= w / tileW;
+      v *= h / tileH;
+    }
+    uv.setXY(i, u, v);
+  }
+  uv.needsUpdate = true;
+  return g;
+}
+
+export function makeWorldCylGeo(rt, rb, h, segs = 24, tileU = 6.4, tileV = 4.2) {
+  const g = new THREE.CylinderGeometry(rt, rb, h, segs);
+  const uv = g.attributes.uv;
+  const nrm = g.attributes.normal;
+  const avgR = (rt + rb) * 0.5;
+  const circ = 2 * Math.PI * avgR;
+  for (let i = 0; i < uv.count; i++) {
+    const ny = Math.abs(nrm.getY(i));
+    if (ny > 0.5) {
+      uv.setXY(i, uv.getX(i) * (avgR * 2 / tileU), uv.getY(i) * (avgR * 2 / tileU));
+    } else {
+      uv.setXY(i, uv.getX(i) * (circ / tileU), uv.getY(i) * (h / tileV));
+    }
+  }
+  uv.needsUpdate = true;
+  return g;
+}
+
+function makeCurtainBayMat(w, h, bayW = 9.0, bayH = 16.0) {
+  const m = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    map: cloneTileTex(curtainGlassPbr.map, Math.max(1, w / bayW), Math.max(1, h / bayH)),
+    emissive: '#ffffff',
+    emissiveMap: cloneTileTex(curtainGlassPbr.emissiveMap, Math.max(1, w / bayW), Math.max(1, h / bayH)),
+    emissiveIntensity: TIME_PRESETS.day.windowGlow,
+    roughnessMap: cloneTileTex(curtainGlassPbr.roughnessMap, Math.max(1, w / bayW), Math.max(1, h / bayH)),
+    roughness: 0.24,
+    metalness: 0.58,
+    envMapIntensity: 1.3,
+  });
+  WINDOW_MATS.push(m);
+  return m;
+}
+
+// 벽면 하단/파일런을 타고 오르는 부드러운 건축용 상향 워시 그라데이션 텍스처
+const _uplightTex = (() => {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 256, 0, 0);
+  g.addColorStop(0.0, 'rgba(255, 198, 128, 0.95)');
+  g.addColorStop(0.32, 'rgba(255, 178, 102, 0.52)');
+  g.addColorStop(0.75, 'rgba(255, 160, 88, 0.14)');
+  g.addColorStop(1.0, 'rgba(255, 150, 76, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 256);
+  const rad = ctx.createRadialGradient(64, 240, 8, 64, 200, 95);
+  rad.addColorStop(0.0, 'rgba(255,235,190,0.45)');
+  rad.addColorStop(1.0, 'rgba(255,200,120,0.0)');
+  ctx.globalCompositeOperation = 'destination-in';
+  const hMask = ctx.createLinearGradient(0, 0, 128, 0);
+  hMask.addColorStop(0.0, 'rgba(255,255,255,0)');
+  hMask.addColorStop(0.28, 'rgba(255,255,255,1)');
+  hMask.addColorStop(0.72, 'rgba(255,255,255,1)');
+  hMask.addColorStop(1.0, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hMask;
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.globalCompositeOperation = 'source-over';
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+})();
+
+function addUplightWash(parent, x, y, z, rotY, w, h) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: _uplightTex,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  UPLIGHT_MATS.push(mat);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  m.position.set(x, y + h / 2, z);
+  m.rotation.y = rotY;
+  parent.add(m);
+  return m;
+}
+
+// 다층 알파 컷아웃 압출 3D 채널 레터링 간판 + 은은한 후광 백라이트 + 스틸 지지 레일
+export function addChannelSign(text, x, y, z, rotY, {
+  targetHeight = 3.2,
+  maxWidth = 54,
+  depth = 0.36,
+  layers = 6,
+  faceColor = '#f2efe8',
+  sideColor = '#1f252f',
+  emissiveColor = '#ffe0ad',
+  haloColor = '#ffcf87',
+  letterSpacing = 12,
+  font = '800 180px "Helvetica Neue", Arial, system-ui, sans-serif',
+  withRails = true,
+  railColorMat = charcoalBandMat,
+  parent = shellGroup,
+} = {}) {
+  const { tex: faceTex, aspect } = makeChannelLetterTexture(text, {
+    font,
+    color: faceColor,
+    letterSpacing,
+    padX: 48,
+    padY: 36,
+    shadowBlur: 0,
+  });
+  const { tex: sideTex } = makeChannelLetterTexture(text, {
+    font,
+    color: sideColor,
+    letterSpacing,
+    padX: 48,
+    padY: 36,
+    shadowBlur: 0,
+  });
+  const { tex: haloTex } = makeChannelLetterTexture(text, {
+    font,
+    color: haloColor,
+    letterSpacing,
+    padX: 64,
+    padY: 56,
+    shadowBlur: 28,
+    shadowColor: haloColor,
+  });
+
+  let h = targetHeight;
+  let w = h * aspect;
+  if (w > maxWidth) {
+    w = maxWidth;
+    h = w / aspect;
+  }
+
+  const grp = new THREE.Group();
+  grp.position.set(x, y, z);
+  grp.rotation.y = rotY;
+
+  if (withRails) {
+    const railW = w * 0.96;
+    for (const ry of [-h * 0.24, h * 0.24]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(railW, 0.14, 0.18), railColorMat);
+      rail.position.set(0, ry, -depth - 0.14);
+      grp.add(rail);
+    }
+    const postCount = Math.max(2, Math.round(railW / 6.5));
+    for (let i = 0; i <= postCount; i++) {
+      const px = -railW * 0.48 + (i / postCount) * railW * 0.96;
+      const br = new THREE.Mesh(new THREE.BoxGeometry(0.12, h * 0.62, 0.34), railColorMat);
+      br.position.set(px, 0, -depth - 0.22);
+      grp.add(br);
+    }
+  }
+
+  const haloMat = new THREE.MeshBasicMaterial({
+    map: haloTex,
+    transparent: true,
+    opacity: TIME_PRESETS.day.haloOpacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  CHANNEL_HALO_MATS.push(haloMat);
+  const haloPlane = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.03, h * 1.15), haloMat);
+  haloPlane.position.z = -depth - 0.04;
+  grp.add(haloPlane);
+
+  const sideMat = new THREE.MeshStandardMaterial({
+    map: sideTex,
+    alphaTest: 0.42,
+    roughness: 0.62,
+    metalness: 0.55,
+    side: THREE.DoubleSide,
+  });
+  const planeGeo = new THREE.PlaneGeometry(w, h);
+  for (let i = 0; i < layers; i++) {
+    const t = i / Math.max(1, layers - 1);
+    const lm = new THREE.Mesh(planeGeo, sideMat);
+    lm.position.z = -depth * (1 - t * 0.92);
+    grp.add(lm);
+  }
+
+  const frontMat = new THREE.MeshStandardMaterial({
+    map: faceTex,
+    alphaTest: 0.38,
+    color: '#ffffff',
+    roughness: 0.32,
+    metalness: 0.38,
+    emissive: emissiveColor,
+    emissiveMap: faceTex,
+    emissiveIntensity: TIME_PRESETS.day.signGlow,
+    side: THREE.FrontSide,
+  });
+  CHANNEL_SIGN_MATS.push(frontMat);
+  const frontMesh = new THREE.Mesh(planeGeo, frontMat);
+  frontMesh.position.z = 0.015;
+  grp.add(frontMesh);
+
+  parent.add(grp);
+  return { group: grp, frontMat, width: w, height: h };
+}
+
 // === SECTION: WORLD - EXTERIOR PLAZA ===
-// Surrounding concrete/stone plaza apron (z: -125..105)
+// Surrounding granite-sett dock plaza apron (z: -125..105)
 export const plazaGround = new THREE.Mesh(new THREE.BoxGeometry(310, 1.0, 230), stonePlazaMat);
 plazaGround.position.set(0, -0.5, -10);
 plazaGround.receiveShadow = true;
@@ -56,26 +329,40 @@ scene.add(plazaGround);
 // Deeper ground below dock perimeter to avoid horizon gaps
 export const seaBed = new THREE.Mesh(
   new THREE.PlaneGeometry(900, 900),
-  new THREE.MeshStandardMaterial({ color: '#0a1929', roughness: 1.0 })
+  new THREE.MeshStandardMaterial({ color: '#081523', roughness: 1.0 })
 );
 seaBed.rotation.x = -Math.PI / 2;
 seaBed.position.set(0, -3.5, 40);
 scene.add(seaBed);
 
-// Bramley-Moore Dock Quay Wall (along z = 105)
-export const quayWall = new THREE.Mesh(new THREE.BoxGeometry(310, 3.3, 1.6), new THREE.MeshStandardMaterial({ color: '#5c5f66', roughness: 0.9 }));
+// Bramley-Moore Dock Quay Wall (along z = 105, weathered dark granite ashlar PBR)
+export const quayWall = new THREE.Mesh(makeWorldBoxGeo(310, 3.3, 1.6, 5.2, 2.2), graniteWorldMat);
 quayWall.position.set(0, -1.55, 105.0);
 quayWall.receiveShadow = true;
+quayWall.castShadow = true;
 scene.add(quayWall);
-export const quayCoping = new THREE.Mesh(new THREE.BoxGeometry(310, 0.26, 2.1), new THREE.MeshStandardMaterial({ color: '#9ca3af', roughness: 0.75 }));
-quayCoping.position.set(0, 0.13, 105.0);
+export const quayCoping = new THREE.Mesh(makeWorldBoxGeo(310, 0.3, 2.25, 4.4, 2.0), precastMat);
+quayCoping.position.set(0, 0.14, 105.0);
+quayCoping.receiveShadow = true;
 scene.add(quayCoping);
 
+// Subtle waterline algae/tide band along quay face
+const tideBand = new THREE.Mesh(
+  new THREE.BoxGeometry(310, 0.65, 1.68),
+  new THREE.MeshStandardMaterial({ color: '#1b2621', roughness: 0.45, metalness: 0.08 })
+);
+tideBand.position.set(0, -1.35, 105.0);
+scene.add(tideBand);
+
 // Dock Water Surface (z > 105)
-worldState.waterTex = makeWaterNormal(); // main.js 가 offset 을 흘려 보내 물결이 움직이게 한다
+worldState.waterTex = makeWaterNormal();
 export const waterMat = new THREE.MeshStandardMaterial({
-  color: '#0a2a40', roughness: 0.07, metalness: 0.0,
-  normalMap: worldState.waterTex, normalScale: new THREE.Vector2(0.55, 0.55), envMapIntensity: 1.0
+  color: '#0b2538',
+  roughness: 0.08,
+  metalness: 0.02,
+  normalMap: worldState.waterTex,
+  normalScale: new THREE.Vector2(0.58, 0.58),
+  envMapIntensity: 1.1,
 });
 worldState.waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(600, 260, 48, 24), waterMat);
 worldState.waterMesh.rotation.x = -Math.PI / 2;
@@ -83,57 +370,69 @@ worldState.waterMesh.position.set(0, CONFIG.dockWaterY, 235);
 worldState.waterMesh.receiveShadow = true;
 scene.add(worldState.waterMesh);
 
-// Dock Promenade Railings & Bollards along z = 104.3 (Collider prevents falling into water!)
+// Dock Promenade Heritage Curved Railings & Cast-Iron Bollards along z = 104.3
 addCollider(-155, 155, 104.0, 106.0, -2, 8, 'dock_rail');
-export const railPostGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.12, 8);
+export const railPostGeo = new THREE.CylinderGeometry(0.055, 0.075, 1.14, 8);
 export const railPosts = new THREE.InstancedMesh(railPostGeo, darkSteelMat, 80);
 export const tmpM = new THREE.Matrix4();
 for (let i = 0; i < 80; i++) {
   const rx = -140 + i * 3.54;
-  tmpM.makeTranslation(rx, 0.56, 104.3);
+  tmpM.makeTranslation(rx, 0.57, 104.3);
   railPosts.setMatrixAt(i, tmpM);
 }
 railPosts.instanceMatrix.needsUpdate = true;
+railPosts.castShadow = true;
 scene.add(railPosts);
-export const topRail = new THREE.Mesh(new THREE.BoxGeometry(282, 0.08, 0.08), darkSteelMat);
-topRail.position.set(0, 1.12, 104.3); scene.add(topRail);
-export const midRail = new THREE.Mesh(new THREE.BoxGeometry(282, 0.05, 0.05), darkSteelMat);
-midRail.position.set(0, 0.62, 104.3); scene.add(midRail);
+export const topRail = new THREE.Mesh(new THREE.BoxGeometry(282, 0.085, 0.095), darkSteelMat);
+topRail.position.set(0, 1.14, 104.3); scene.add(topRail);
+export const midRail = new THREE.Mesh(new THREE.BoxGeometry(282, 0.05, 0.06), darkSteelMat);
+midRail.position.set(0, 0.66, 104.3); scene.add(midRail);
+const lowRail = new THREE.Mesh(new THREE.BoxGeometry(282, 0.045, 0.05), darkSteelMat);
+lowRail.position.set(0, 0.30, 104.3); scene.add(lowRail);
 
-// Historic cast-iron dock bollards (계선주)
-for (let x = -110; x <= 110; x += 22) {
+// Historic cast-iron dock bollards (계선주) with flared mushroom caps
+const bollardMat = new THREE.MeshStandardMaterial({ color: '#1a1e24', roughness: 0.52, metalness: 0.78 });
+for (let x = -110; x <= 132; x += 22) {
   const bGroup = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, 0.35, 12), darkSteelMat);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.52, 12), darkSteelMat);
-  neck.position.y = 0.4;
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.28, 0.16, 12), darkSteelMat);
-  cap.position.y = 0.72;
-  bGroup.add(base, neck, cap);
-  bGroup.position.set(x, 0.26, 104.9);
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.14, 12), bollardMat);
+  const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.52, 12), bollardMat);
+  waist.position.y = 0.32;
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.25, 0.18, 12), bollardMat);
+  collar.position.y = 0.64;
+  const horn = new THREE.Mesh(new THREE.SphereGeometry(0.33, 12, 8), bollardMat);
+  horn.scale.set(1.0, 0.42, 1.0);
+  horn.position.y = 0.74;
+  bGroup.add(plinth, waist, collar, horn);
+  bGroup.position.set(x, 0.29, 105.2);
+  bGroup.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   scene.add(bGroup);
 }
 
 // Dock Street Lamps & Benches along Promenade
 export function addStreetLamp(x, y, z) {
   const g = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 6.2, 8), darkSteelMat);
-  pole.position.y = 3.1; pole.castShadow = true;
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.2), darkSteelMat);
-  arm.position.set(0, 6.1, -0.4);
-  const bulbMat = new THREE.MeshStandardMaterial({ color: '#fff7e0', emissive: '#ffd280', emissiveIntensity: 0.35 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 0.9, 10), charcoalBandMat);
+  base.position.y = 0.45;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.13, 6.2, 8), charcoalBandMat);
+  pole.position.y = 3.55; pole.castShadow = true;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 1.25), charcoalBandMat);
+  arm.position.set(0, 6.55, -0.45);
+  const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.12, 10), charcoalBandMat);
+  hood.position.set(0, 6.48, -0.95);
+  const bulbMat = new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffcf80', emissiveIntensity: 0.25 });
   LAMP_LIGHTS.push(bulbMat);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), bulbMat);
-  bulb.position.set(0, 5.9, -0.88);
-  g.add(pole, arm, bulb);
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.20, 10, 8), bulbMat);
+  bulb.position.set(0, 6.32, -0.95);
+  g.add(base, pole, arm, hood, bulb);
   g.position.set(x, y, z);
   scene.add(g);
 }
-for (let x = -112; x <= 112; x += 28) addStreetLamp(x, 0, 101.8);
+for (let x = -112; x <= 140; x += 28) addStreetLamp(x, 0, 102.0);
 for (const x of [-54, -26, 26, 54]) addStreetLamp(x, 6, 82.8);
 
 export function addBench(x, y, z, rotY = 0) {
   const g = new THREE.Group();
-  const wood = new THREE.MeshStandardMaterial({ color: '#7a5230', roughness: 0.78 });
+  const wood = new THREE.MeshStandardMaterial({ color: '#6e4d34', roughness: 0.78 });
   const seat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.1, 0.62), wood); seat.position.y = 0.48;
   const back = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.45, 0.08), wood); back.position.set(0, 0.78, 0.28);
   const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.48, 0.54), darkSteelMat); leg1.position.set(-1.1, 0.24, 0);
@@ -142,9 +441,9 @@ export function addBench(x, y, z, rotY = 0) {
   g.position.set(x, y, z); g.rotation.y = rotY;
   scene.add(g);
 }
-for (const x of [-38, -16, 16, 38, -68, 68]) addBench(x, 0, 102.6, 0);
+for (const x of [-38, -16, 16, 38, -68, 68, 96]) addBench(x, 0, 102.6, 0);
 
-// Upper Entrance Deck (y = 6, x: -62..62, z: 76..86) & Wide White Stepped Plaza (z: 86..98)
+// Upper Entrance Deck (y = 6, x: -62..62, z: 76..86) & Wide Stepped Plaza (z: 86..98)
 export const deckBox = new THREE.Mesh(new THREE.BoxGeometry(124, CONFIG.deckY, 10.2), whiteStepMat);
 deckBox.position.set(0, CONFIG.deckY / 2, 81.1);
 deckBox.receiveShadow = true; deckBox.castShadow = true;
@@ -156,7 +455,7 @@ export const deckRunner = new THREE.Mesh(new THREE.BoxGeometry(18, 0.08, 10.4), 
 deckRunner.position.set(0, CONFIG.deckY + 0.02, 81.0);
 scene.add(deckRunner);
 
-// Grand White Stone Steps (24 wide risers from z=98, y=0 up to z=86, y=6)
+// Grand Granite/Stone Steps (24 wide risers from z=98, y=0 up to z=86, y=6)
 export const stepCount = 24;
 export const stepRun = 12 / stepCount;
 export const stepRise = CONFIG.deckY / stepCount;
@@ -164,123 +463,280 @@ for (let i = 0; i < stepCount; i++) {
   const h = (i + 1) * stepRise;
   const st = new THREE.Mesh(
     new THREE.BoxGeometry(124, h, stepRun + 0.04),
-    i % 2 === 0 ? whiteStepMat : new THREE.MeshStandardMaterial({ color: '#dbe2ea', roughness: 0.7 })
+    i % 2 === 0 ? whiteStepMat : precastMat
   );
   st.position.set(0, h / 2, 98 - (i + 0.5) * stepRun);
   st.receiveShadow = true;
   scene.add(st);
 }
-// Step Center Blue Accent Strip & Side Retaining Walls (Colliders!)
+// Retaining Side Walls (world-scaled brick + dark granite coping, exact colliders kept!)
 for (const side of [-1, 1]) {
-  const rw = new THREE.Mesh(new THREE.BoxGeometry(1.6, 7.2, 22.8), brickMat);
+  const rw = new THREE.Mesh(makeWorldBoxGeo(1.6, 7.2, 22.8, 5.4, 3.6), brickWorldMat);
   rw.position.set(side * 62.8, 3.6, 87.2);
   rw.castShadow = true; rw.receiveShadow = true;
   scene.add(rw);
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.3, 23.0), whiteStepMat);
+  const cap = new THREE.Mesh(makeWorldBoxGeo(2.05, 0.34, 23.1, 4.0, 2.0), graniteWorldMat);
   cap.position.set(side * 62.8, 7.25, 87.2); scene.add(cap);
-  // Colliders preventing walking off upper deck sideways
   addCollider(side > 0 ? 62.0 : -64.0, side > 0 ? 64.0 : -62.0, 75.5, 98.8, -1, 16, 'plaza_side_wall');
-  // Sleek illuminated handrails dividing center stairs
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.9, 12.6), darkSteelMat);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.9, 12.6), charcoalBandMat);
   rail.position.set(side * 16.5, 3.55, 92.0);
   rail.rotation.x = Math.atan2(6, 12);
   scene.add(rail);
 }
-// Subtle glowing LED riser accent along deck edge
-export const deckLed = new THREE.Mesh(new THREE.BoxGeometry(124, 0.14, 0.16), ledBlueMat);
+// Subtle architectural deck edge line (kept exported for compatibility)
+export const deckLed = new THREE.Mesh(new THREE.BoxGeometry(124, 0.11, 0.16), ledBlueMat);
 deckLed.position.set(0, CONFIG.deckY + 0.05, 86.02);
 scene.add(deckLed);
 
 // Subtle coastal planter beds on plaza sides
 for (const px of [-50, -32, 32, 50]) {
-  const bed = new THREE.Mesh(new THREE.BoxGeometry(8, 0.65, 2.4), new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 }));
+  const bed = new THREE.Mesh(makeWorldBoxGeo(8, 0.65, 2.4, 3.6, 2.0), graniteWorldMat);
   bed.position.set(px, CONFIG.deckY + 0.32, 84.3);
-  const soil = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.12, 1.8), new THREE.MeshStandardMaterial({ color: '#2b5e2e', roughness: 0.95 }));
+  const soil = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.12, 1.8), new THREE.MeshStandardMaterial({ color: '#2b542c', roughness: 0.95 }));
   soil.position.set(px, CONFIG.deckY + 0.66, 84.3);
   scene.add(bed, soil);
   for (let t = -2.4; t <= 2.4; t += 2.4) {
-    const bush = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 8), new THREE.MeshStandardMaterial({ color: '#2e6f38', roughness: 0.9 }));
+    const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.78, 1), new THREE.MeshStandardMaterial({ color: '#335d34', roughness: 0.9 }));
     bush.position.set(px + t, CONFIG.deckY + 1.05, 84.3);
+    bush.scale.set(1.08, 0.78, 1.0);
     scene.add(bush);
   }
 }
 
-
-// === SECTION: WORLD - STADIUM SHELL ===
+// === SECTION: WORLD - STADIUM SHELL (v3 Photoreal Masonry + Curtain Wall + Steel Roof) ===
 export const shellGroup = new THREE.Group();
 scene.add(shellGroup);
 
-// Helper to build a thick vertical wall segment with rounded outer aesthetic
-export function addFacadeWall(cx, cz, w, d, h = 22, y0 = 0, mat = brickMat) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+export function addFacadeWall(cx, cz, w, d, h = 22, y0 = 0, mat = brickWorldMat) {
+  const m = new THREE.Mesh(mat === brickWorldMat ? makeWorldBoxGeo(w, h, d, 6.2, 4.0) : new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(cx, y0 + h / 2, cz);
   m.castShadow = true; m.receiveShadow = true;
   shellGroup.add(m);
   return m;
 }
 
-// South Terracotta Brick Facade (split around MAIN ENTRANCE PORTAL x: -16..16!)
-addFacadeWall(-58, 76, 84, 3.0, 22.0); // Left half x: -100..-16
-addFacadeWall(58, 76, 84, 3.0, 22.0);  // Right half x: +16..+100
-addFacadeWall(0, 76, 32, 3.0, 5.2, 16.8); // Lintel over portal opening (clear opening y: 6..16.8 -> 10.8m tall!)
-// Colliders for South Facade (portal x: -15..15 COMPLETELY OPEN!)
+// Backing masonry/structural core (recessed inward so vertical brick piers & glazed bays have true depth!)
+addFacadeWall(-58, 74.9, 84, 1.6, 22.2, 0, brickWorldMat);  // South-West core
+addFacadeWall(58, 74.9, 84, 1.6, 22.2, 0, brickWorldMat);   // South-East core
+addFacadeWall(0, 75.5, 32, 2.2, 5.4, 16.8, brickWorldMat);  // Lintel over main entrance portal (clear y: 6..16.8!)
 addCollider(-102, -16, 74.2, 77.8, -1, 28, 'south_wall_w');
 addCollider(16, 102, 74.2, 77.8, -1, 28, 'south_wall_e');
 
-// North, East, West Terracotta Brick Podium Walls
-addFacadeWall(0, -76, 200, 3.2, 22.0);
-addFacadeWall(-100, 0, 3.2, 152, 22.0);
-addFacadeWall(100, 0, 3.2, 152, 22.0);
+addFacadeWall(0, -74.9, 200, 1.8, 22.2, 0, brickWorldMat);
+addFacadeWall(-98.9, 0, 1.8, 152, 22.2, 0, brickWorldMat);
+addFacadeWall(98.9, 0, 1.8, 152, 22.2, 0, brickWorldMat);
 addCollider(-102, 102, -78, -74, -1, 28, 'north_wall');
 addCollider(-102, -98, -78, 78, -1, 28, 'west_wall');
 addCollider(98, 102, -78, 78, -1, 28, 'east_wall');
 
-// Rounded Corner Brick Drums (gives iconic Hill Dickinson Stadium rounded silhouette)
-export const cornerDrumGeo = new THREE.CylinderGeometry(14, 14, 22.2, 20);
-for (const [cx, cz] of [[-90, 66], [90, 66], [-90, -66], [90, -66]]) {
-  const drum = new THREE.Mesh(cornerDrumGeo, brickMat);
-  drum.position.set(cx, 11.1, cz);
-  drum.castShadow = true; drum.receiveShadow = true;
-  shellGroup.add(drum);
-  // 원통이 벽 충돌체 밖으로 튀어나온 부분(남/북 쪽 캡, 동/서 쪽 옆면)을 막아 통과하지 못하게 한다.
-  const sxd = Math.sign(cx), szd = Math.sign(cz);
-  addCollider(cx - 4, cx + 4, szd > 0 ? 77.8 : -79.6, szd > 0 ? 79.6 : -77.8, -1, 28, 'drum_cap');
-  addCollider(sxd > 0 ? 102 : -103.5, sxd > 0 ? 103.5 : -102, cz - 4, cz + 4, -1, 28, 'drum_side');
+// 리세스드 유리 커튼월 + 수직 적갈색 벽돌 핀/필라스터 + 블랙 스틸 포디움 밴드 배치 헬퍼
+const _pierGeoWide = makeWorldBoxGeo(2.05, 15.8, 1.85, 5.8, 4.0);
+const _pierGeoSlim = makeWorldBoxGeo(1.05, 15.8, 1.55, 5.8, 4.0);
+const _pierGeoGround = makeWorldBoxGeo(2.15, 6.2, 2.05, 5.8, 4.0);
+const _pierWideMatrices = [];
+const _pierSlimMatrices = [];
+const _pierGroundMatrices = [];
+const _mullionMatrices = [];
+const qRot = new THREE.Quaternion();
+const yAxis = new THREE.Vector3(0, 1, 0);
+export { qRot, yAxis };
+
+function pushTransform(arr, x, y, z, ry, sx = 1, sy = 1, sz = 1) {
+  const m = new THREE.Matrix4();
+  qRot.setFromAxisAngle(yAxis, ry);
+  m.compose(new THREE.Vector3(x, y, z), qRot, new THREE.Vector3(sx, sy, sz));
+  arr.push(m);
 }
 
-// Horizontal Concrete Trim Bands & Upper Navy/Charcoal Vertical Louvers (y = 22..28)
-export const bandMat = new THREE.MeshStandardMaterial({ color: '#d0d7df', roughness: 0.62 });
-for (const by of [6.0, 14.5, 22.1, 28.0]) {
-  // Build as 4 edge beams so center pitch stays open!
-  for (const [px, pz, w, d] of [[0, 77.2, 202, 1.4], [0, -77.2, 202, 1.4], [-101.2, 0, 1.4, 155], [101.2, 0, 1.4, 155]]) {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(w, by === 22.1 ? 1.1 : 0.65, d), by === 22.1 ? darkSteelMat : bandMat);
-    beam.position.set(px, by, pz);
-    shellGroup.add(beam);
+// 한 개 파사드 세그먼트(수평 구간)에 화강암 기단, 1층 포디움 글레이징, 상부 유리 커튼월, 수직 벽돌 핀 생성
+function buildFacadeSegment({
+  axis, coord, dir, start, end, yBase = 0, excludeRanges = [], includeGround = true,
+}) {
+  const len = end - start;
+  const mid = (start + end) * 0.5;
+  const ry = axis === 'z' ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+  const place = (along, depthOff, y, w, h, d, mat, isWorldGranite = false) => {
+    const bw = axis === 'z' ? w : d;
+    const bd = axis === 'z' ? d : w;
+    const x = axis === 'z' ? along : coord + dir * depthOff;
+    const z = axis === 'z' ? coord + dir * depthOff : along;
+    const geo = isWorldGranite ? makeWorldBoxGeo(bw, h, bd, 4.8, 2.2) : new THREE.BoxGeometry(bw, h, bd);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.receiveShadow = true;
+    if (h > 1.5 || d > 0.8) mesh.castShadow = true;
+    shellGroup.add(mesh);
+    return mesh;
+  };
+
+  // Recessed main glass curtain wall (y: 6.2..22.0)
+  const glassW = len;
+  const gMat = makeCurtainBayMat(glassW, 15.8, 8.6, 15.8);
+  const gx = axis === 'z' ? mid : coord + dir * 0.28;
+  const gz = axis === 'z' ? coord + dir * 0.28 : mid;
+  const glassPlane = new THREE.Mesh(new THREE.PlaneGeometry(glassW, 15.8), gMat);
+  glassPlane.position.set(gx, 14.1, gz);
+  glassPlane.rotation.y = ry;
+  shellGroup.add(glassPlane);
+
+  // Horizontal charcoal steel spandrel bands framing each hospitality floor
+  for (const sy of [6.35, 11.45, 16.65, 22.05]) {
+    place(mid, sy === 6.35 || sy === 22.05 ? 1.15 : 0.72, sy, len + 0.2, sy === 22.05 ? 0.92 : 0.62, sy === 6.35 || sy === 22.05 ? 1.85 : 0.95, charcoalBandMat);
+  }
+
+  // Ground-floor dark granite base plinth & warmly lit glazed lobby bays (y: 0..6.2)
+  if (includeGround) {
+    place(mid, 1.0, 0.58, len + 0.4, 1.16, 1.9, graniteWorldMat, true);
+    const lobbyMat = makeCurtainBayMat(glassW, 4.9, 6.4, 5.2);
+    const lMesh = new THREE.Mesh(new THREE.PlaneGeometry(glassW, 4.9), lobbyMat);
+    lMesh.position.set(axis === 'z' ? mid : coord + dir * 0.45, 3.6, axis === 'z' ? coord + dir * 0.45 : mid);
+    lMesh.rotation.y = ry;
+    shellGroup.add(lMesh);
+    // Low charcoal ground-level framing header canopy
+    place(mid, 1.45, 6.08, len + 0.2, 0.42, 1.5, charcoalBandMat);
+  }
+
+  // Vertical brick fins/pilasters (alternating wide piers + slim fins for iconic Dockland rhythm)
+  const step = 3.2;
+  let idx = 0;
+  for (let a = start + 1.2; a <= end - 1.2; a += step) {
+    if (excludeRanges.some(([e0, e1]) => a > e0 - 0.8 && a < e1 + 0.8)) {
+      idx++;
+      continue;
+    }
+    const isWide = idx % 3 === 0;
+    const fx = axis === 'z' ? a : coord + dir * (isWide ? 1.02 : 0.85);
+    const fz = axis === 'z' ? coord + dir * (isWide ? 1.02 : 0.85) : a;
+    if (isWide) {
+      pushTransform(_pierWideMatrices, fx, 14.2, fz, ry);
+      if (includeGround) pushTransform(_pierGroundMatrices, axis === 'z' ? a : coord + dir * 1.1, 3.1, axis === 'z' ? coord + dir * 1.1 : a, ry);
+    } else {
+      pushTransform(_pierSlimMatrices, fx, 14.2, fz, ry);
+    }
+    // Slender steel mullion midway between brick piers
+    if (a + step * 0.5 < end - 1.0 && !excludeRanges.some(([e0, e1]) => a + step * 0.5 > e0 && a + step * 0.5 < e1)) {
+      const mx = axis === 'z' ? a + step * 0.5 : coord + dir * 0.42;
+      const mz = axis === 'z' ? coord + dir * 0.42 : a + step * 0.5;
+      pushTransform(_mullionMatrices, mx, 14.1, mz, ry, 1, 1, 1);
+    }
+    // Periodic warm architectural uplight grazing along main facade brick bays
+    if (includeGround && idx % 6 === 2) {
+      const ux = axis === 'z' ? a : coord + dir * 1.98;
+      const uz = axis === 'z' ? coord + dir * 1.98 : a;
+      addUplightWash(shellGroup, ux, 6.5, uz, ry, 2.8, 7.6);
+    }
+    idx++;
   }
 }
 
-// Upper Ribbon Glazing Ring (y = 22.4..27.8)
-for (const [px, pz, w, d] of [[0, 76.2, 198, 0.5], [0, -76.2, 198, 0.5], [-100.2, 0, 0.5, 151], [100.2, 0, 0.5, 151]]) {
-  const glz = new THREE.Mesh(new THREE.BoxGeometry(w, 5.4, d), blueGlassMat);
-  glz.position.set(px, 25.1, pz);
+// 4면 파사드 구간 빌드 (남측 포털 x:-16..16 비워둠, 파일런 위치 ±46/±0 제외)
+buildFacadeSegment({ axis: 'z', coord: 75.8, dir: 1, start: -76.5, end: -16.6, excludeRanges: [[-52.2, -39.8]], includeGround: false });
+buildFacadeSegment({ axis: 'z', coord: 75.8, dir: 1, start: 16.6, end: 76.5, excludeRanges: [[39.8, 52.2]], includeGround: false });
+// 남측 코너 드럼 인접 저층부(y:0..6) 화강암 기단 & 글레이징 (중앙 계단 x:-62..62 외곽 구간)
+for (const [s0, s1] of [[-78, -63.4], [63.4, 78]]) {
+  const m = (s0 + s1) * 0.5;
+  const w = s1 - s0;
+  const gp = new THREE.Mesh(makeWorldBoxGeo(w, 6.2, 2.0, 4.8, 2.2), graniteWorldMat);
+  gp.position.set(m, 3.1, 76.8); gp.castShadow = true; gp.receiveShadow = true;
+  shellGroup.add(gp);
+  const gLobby = new THREE.Mesh(new THREE.PlaneGeometry(w - 1.2, 4.4), makeCurtainBayMat(w - 1.2, 4.4, 6.0, 4.8));
+  gLobby.position.set(m, 3.1, 77.88);
+  shellGroup.add(gLobby);
+}
+buildFacadeSegment({ axis: 'z', coord: -75.8, dir: -1, start: -76.5, end: 76.5, excludeRanges: [[-6.5, 6.5]], includeGround: true });
+buildFacadeSegment({ axis: 'x', coord: -99.8, dir: -1, start: -52.5, end: 52.5, excludeRanges: [[-6.5, 6.5]], includeGround: true });
+buildFacadeSegment({ axis: 'x', coord: 99.8, dir: 1, start: -52.5, end: 52.5, excludeRanges: [[-6.5, 6.5]], includeGround: true });
+
+// Flush InstancedMesh vertical brick fins & steel mullions
+const _pierWideInst = new THREE.InstancedMesh(_pierGeoWide, brickWorldMat, Math.max(1, _pierWideMatrices.length));
+_pierWideMatrices.forEach((m, i) => _pierWideInst.setMatrixAt(i, m));
+_pierWideInst.instanceMatrix.needsUpdate = true;
+_pierWideInst.castShadow = true; _pierWideInst.receiveShadow = true;
+shellGroup.add(_pierWideInst);
+
+const _pierSlimInst = new THREE.InstancedMesh(_pierGeoSlim, brickWorldMat, Math.max(1, _pierSlimMatrices.length));
+_pierSlimMatrices.forEach((m, i) => _pierSlimInst.setMatrixAt(i, m));
+_pierSlimInst.instanceMatrix.needsUpdate = true;
+_pierSlimInst.castShadow = true; _pierSlimInst.receiveShadow = true;
+shellGroup.add(_pierSlimInst);
+
+const _pierGroundInst = new THREE.InstancedMesh(_pierGeoGround, brickWorldMat, Math.max(1, _pierGroundMatrices.length));
+_pierGroundMatrices.forEach((m, i) => _pierGroundInst.setMatrixAt(i, m));
+_pierGroundInst.instanceMatrix.needsUpdate = true;
+_pierGroundInst.castShadow = true; _pierGroundInst.receiveShadow = true;
+shellGroup.add(_pierGroundInst);
+
+const _mullionGeo = new THREE.BoxGeometry(0.18, 15.8, 0.28);
+const _mullionInst = new THREE.InstancedMesh(_mullionGeo, charcoalBandMat, Math.max(1, _mullionMatrices.length));
+_mullionMatrices.forEach((m, i) => _mullionInst.setMatrixAt(i, m));
+_mullionInst.instanceMatrix.needsUpdate = true;
+shellGroup.add(_mullionInst);
+
+// Rounded Corner Brick Drums with radial fluted brick piers + granite plinth + curtain glass reveal
+export const cornerDrumGeo = makeWorldCylGeo(12.8, 12.8, 22.4, 24, 6.2, 4.0);
+const _drumFinGeo = makeWorldBoxGeo(1.15, 16.0, 1.85, 5.8, 4.0);
+const _drumFinMatrices = [];
+for (const [cx, cz] of [[-90, 66], [90, 66], [-90, -66], [90, -66]]) {
+  const sxd = Math.sign(cx), szd = Math.sign(cz);
+  const drum = new THREE.Mesh(cornerDrumGeo, brickWorldMat);
+  drum.position.set(cx, 11.2, cz);
+  drum.castShadow = true; drum.receiveShadow = true;
+  shellGroup.add(drum);
+
+  // Recessed glazed cylinder band between fluted drum piers
+  const drumGlass = new THREE.Mesh(
+    new THREE.CylinderGeometry(13.15, 13.15, 15.6, 24, 1, true),
+    makeCurtainBayMat(28, 15.6, 8.6, 15.8)
+  );
+  drumGlass.position.set(cx, 14.2, cz);
+  shellGroup.add(drumGlass);
+
+  // Dark granite drum plinth & charcoal horizontal crown bands
+  const plinth = new THREE.Mesh(makeWorldCylGeo(14.1, 14.15, 1.4, 24, 5.0, 2.2), graniteWorldMat);
+  plinth.position.set(cx, 0.7, cz); plinth.receiveShadow = true;
+  shellGroup.add(plinth);
+  for (const [ryBand, rRad, hBand] of [[6.2, 14.05, 0.65], [16.65, 13.8, 0.42], [22.1, 14.15, 1.0]]) {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(rRad, rRad, hBand, 24), charcoalBandMat);
+    ring.position.set(cx, ryBand, cz);
+    shellGroup.add(ring);
+  }
+
+  // Radial brick fins around the drum perimeter
+  for (let k = 0; k < 20; k++) {
+    const ang = (k / 20) * Math.PI * 2;
+    const fx = cx + Math.cos(ang) * 13.4;
+    const fz = cz + Math.sin(ang) * 13.4;
+    pushTransform(_drumFinMatrices, fx, 14.2, fz, -ang + Math.PI / 2);
+  }
+  addCollider(cx - 4, cx + 4, szd > 0 ? 77.8 : -79.6, szd > 0 ? 79.6 : -77.8, -1, 28, 'drum_cap');
+  addCollider(sxd > 0 ? 102 : -103.5, sxd > 0 ? 103.5 : -102, cz - 4, cz + 4, -1, 28, 'drum_side');
+}
+const _drumFinInst = new THREE.InstancedMesh(_drumFinGeo, brickWorldMat, _drumFinMatrices.length);
+_drumFinMatrices.forEach((m, i) => _drumFinInst.setMatrixAt(i, m));
+_drumFinInst.instanceMatrix.needsUpdate = true;
+_drumFinInst.castShadow = true; _drumFinInst.receiveShadow = true;
+shellGroup.add(_drumFinInst);
+
+// Upper Clerestory Curtain Glass Ring & Exposed Structural V-Columns (y = 22.2..28.0)
+// Matches interior bowl sunset clerestory photo (input_file_5.png) & exterior roof gap (input_file_8.png)
+export const bandMat = charcoalBandMat;
+for (const [px, pz, w, d] of [[0, 75.8, 198, 0.22], [0, -75.8, 198, 0.22], [-99.8, 0, 0.22, 151], [99.8, 0, 0.22, 151]]) {
+  const glz = new THREE.Mesh(new THREE.BoxGeometry(w, 6.2, d), upperClerestoryMat);
+  glz.position.set(px, 25.4, pz);
   shellGroup.add(glz);
 }
-
-// Instanced Vertical Louvers around all 4 sides (y = 22.4..27.8)
-export const louverMat = new THREE.MeshStandardMaterial({ color: '#1a2538', roughness: 0.45, metalness: 0.65 });
-export const louverGeo = new THREE.BoxGeometry(0.45, 5.8, 1.1);
+export const louverMat = charcoalBandMat;
+export const louverGeo = new THREE.BoxGeometry(0.28, 6.8, 0.55);
 export const louverPositions = [];
-for (let x = -94; x <= 94; x += 3.2) {
-  louverPositions.push([x, 25.1, 77.1, 0]);
-  louverPositions.push([x, 25.1, -77.1, 0]);
+for (let x = -90; x <= 90; x += 3.6) {
+  louverPositions.push([x, 25.6, 76.2, 0]);
+  louverPositions.push([x, 25.6, -76.2, 0]);
 }
-for (let z = -70; z <= 70; z += 3.2) {
-  louverPositions.push([-101.1, 25.1, z, Math.PI / 2]);
-  louverPositions.push([101.1, 25.1, z, Math.PI / 2]);
+for (let z = -66; z <= 66; z += 3.6) {
+  louverPositions.push([-100.2, 25.6, z, Math.PI / 2]);
+  louverPositions.push([100.2, 25.6, z, Math.PI / 2]);
 }
 export const louvers = new THREE.InstancedMesh(louverGeo, louverMat, louverPositions.length);
-export const qRot = new THREE.Quaternion();
-export const yAxis = new THREE.Vector3(0, 1, 0);
 louverPositions.forEach(([lx, ly, lz, ry], i) => {
   qRot.setFromAxisAngle(yAxis, ry);
   tmpM.compose(new THREE.Vector3(lx, ly, lz), qRot, new THREE.Vector3(1, 1, 1));
@@ -289,217 +745,586 @@ louverPositions.forEach(([lx, ly, lz, ry], i) => {
 louvers.instanceMatrix.needsUpdate = true;
 shellGroup.add(louvers);
 
-// Symmetrical Facade Crest Reliefs (Everton Emblem with EST. 1878)
-// assets/textures/crest.png (투명 배경 PNG)를 넣으면 외벽·바닥 엠블럼이 그 이미지로 교체된다. 없으면 내장 임시 마크를 쓴다.
+// Stepped Solid Brick Signature Pylons + Sculpted Bronze Everton Crest Relief + Stacked Channel Letters
 export const emblemTex = loadTextureWithFallback('./assets/textures/crest.png', makeEmblemTexture(), { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, colorSpace: THREE.SRGBColorSpace });
-export const emblemMat = new THREE.MeshStandardMaterial({ map: emblemTex, transparent: true, roughness: 0.5, metalness: 0.0 });
-export function addEmblemRelief(x, y, z, rotY, size = 10.5) {
+export const emblemMat = crestReliefMat;
+
+const _bronzeBackMat = new THREE.MeshStandardMaterial({
+  color: '#4e3c24',
+  roughness: 0.62,
+  metalness: 0.68,
+  alphaTest: 0.35,
+  transparent: true,
+  side: THREE.FrontSide,
+});
+new THREE.TextureLoader().load('./assets/textures/crest_relief.png', (t) => {
+  t.colorSpace = THREE.SRGBColorSpace;
+  _bronzeBackMat.map = t;
+  _bronzeBackMat.needsUpdate = true;
+}, undefined, () => {});
+
+export function addEmblemRelief(x, y, z, rotY, size = 6.6, { pylonY0 = 0, pylonH = 24.4, pylonW = 11.6, withUplight = true } = {}) {
   const g = new THREE.Group();
-  const frame = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.56, size * 0.56, 0.55, 24), darkSteelMat);
-  frame.rotation.x = Math.PI / 2;
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(size * 0.54, 0.26, 8, 28), ledBlueMat);
-  ring.position.z = 0.28;
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(size, size), emblemMat);
-  face.position.z = 0.32;
-  g.add(frame, ring, face);
-  g.position.set(x, y, z); g.rotation.y = rotY;
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+
+  // Stepped brick pylon rising proud of the glass curtain wall
+  const body = new THREE.Mesh(makeWorldBoxGeo(pylonW, pylonH - pylonY0, 2.6, 5.8, 4.0), brickWorldMat);
+  body.position.set(0, pylonY0 + (pylonH - pylonY0) * 0.5, -0.3);
+  body.castShadow = true; body.receiveShadow = true;
+  g.add(body);
+
+  // Dark granite base plinth (ground-level pylons only) & precast coping cap
+  if (pylonY0 <= 0.1) {
+    const base = new THREE.Mesh(makeWorldBoxGeo(pylonW + 0.5, 1.35, 3.0, 4.8, 2.2), graniteWorldMat);
+    base.position.set(0, 0.675, -0.2);
+    g.add(base);
+  }
+  const coping = new THREE.Mesh(makeWorldBoxGeo(pylonW + 0.55, 0.45, 3.05, 4.2, 2.0), precastMat);
+  coping.position.set(0, pylonH + 0.22, -0.22);
+  g.add(coping);
+
+  // Flanking pilaster reveals for authentic architectural shadow framing
+  for (const sx of [-1, 1]) {
+    const trim = new THREE.Mesh(makeWorldBoxGeo(0.75, pylonH - pylonY0, 0.42, 4.0, 4.0), brickWorldMat);
+    trim.position.set(sx * (pylonW * 0.48), pylonY0 + (pylonH - pylonY0) * 0.5, 1.16);
+    trim.castShadow = true;
+    g.add(trim);
+  }
+
+  // Sculpted Bronze/Sandstone Crest Relief (multi-layer offset for crisp physical depth, zero neon rings!)
+  const faceZ = 1.14;
+  for (let d = 0; d < 3; d++) {
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(size, size), _bronzeBackMat);
+    back.position.set(0, y, faceZ + d * 0.06);
+    g.add(back);
+  }
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(size, size), crestReliefMat);
+  face.position.set(0, y, faceZ + 0.22);
+  g.add(face);
+
+  // Stacked Matte Channel Letters directly beneath crest: EVERTON / FOOTBALL CLUB
+  addChannelSign('EVERTON', 0, y - size * 0.66, faceZ + 0.30, 0, {
+    targetHeight: 1.48, maxWidth: pylonW * 0.80, depth: 0.20, layers: 4,
+    faceColor: '#eadbc0', sideColor: '#3a2d1d', emissiveColor: '#ffda9b', haloColor: '#ffc875',
+    letterSpacing: 16, font: '800 180px Georgia, "Times New Roman", serif', withRails: false, parent: g,
+  });
+  addChannelSign('FOOTBALL CLUB', 0, y - size * 0.86, faceZ + 0.28, 0, {
+    targetHeight: 0.62, maxWidth: pylonW * 0.72, depth: 0.14, layers: 3,
+    faceColor: '#dcc8a4', sideColor: '#3a2d1d', emissiveColor: '#ffd48a', haloColor: '#ffbe66',
+    letterSpacing: 22, font: '700 140px "Helvetica Neue", Arial, sans-serif', withRails: false, parent: g,
+  });
+
+  // Subtle concealed warm architectural uplight grazing upward along brickwork
+  if (withUplight) {
+    addUplightWash(g, 0, Math.max(pylonY0 + 0.2, y - size * 1.1), faceZ + 0.14, 0, pylonW * 0.82, 10.5);
+    const pt = new THREE.PointLight('#ffd292', 0, 24, 1.35);
+    pt.position.set(0, y - size * 0.55, faceZ + 3.2);
+    g.add(pt);
+    ARCH_UPLIGHTS.push(pt);
+  }
+
   shellGroup.add(g);
 }
-addEmblemRelief(-34, 15.2, 77.7, 0, 9.6);
-addEmblemRelief(34, 15.2, 77.7, 0, 9.6);
-addEmblemRelief(-101.8, 14.5, 0, -Math.PI / 2, 11);
-addEmblemRelief(101.8, 14.5, 0, Math.PI / 2, 11);
-addEmblemRelief(0, 14.5, -77.8, Math.PI, 12);
 
-// Main Entrance Atrium Portal (Black Steel Frame + Reflective Blue Glass Wings, x: -16..16, z: 76)
+// 5 Signature Crest Pylons (South West, South East, West, East, North)
+addEmblemRelief(-46, 17.6, 77.1, 0, 6.4, { pylonY0: 6.0, pylonH: 24.4, pylonW: 11.4 });
+addEmblemRelief(46, 17.6, 77.1, 0, 6.4, { pylonY0: 6.0, pylonH: 24.4, pylonW: 11.4 });
+addEmblemRelief(-101.2, 16.2, 0, -Math.PI / 2, 7.2, { pylonY0: 0, pylonH: 24.6, pylonW: 12.2 });
+addEmblemRelief(101.2, 16.2, 0, Math.PI / 2, 7.2, { pylonY0: 0, pylonH: 24.6, pylonW: 12.2 });
+addEmblemRelief(0, 16.2, -77.1, Math.PI, 7.4, { pylonY0: 0, pylonH: 24.6, pylonW: 12.6 });
+
+// Main Entrance Atrium Portal (Matte Charcoal Steel Frame + Clear Glass Wings, x: -16..16, z: 76)
 export const portalGroup = new THREE.Group();
-export const pPillarL = new THREE.Mesh(new THREE.BoxGeometry(2.4, 16.2, 6.2), darkSteelMat);
+export const pPillarL = new THREE.Mesh(new THREE.BoxGeometry(2.4, 16.2, 6.2), charcoalBandMat);
 pPillarL.position.set(-16.2, 14.1, 77.5); pPillarL.castShadow = true;
 export const pPillarR = pPillarL.clone(); pPillarR.position.x = 16.2;
 for (const px of [-16.2, 16.2]) addCollider(px - 1.25, px + 1.25, 74.4, 80.7, 4, 24, 'portal_pillar');
-export const pBeam = new THREE.Mesh(new THREE.BoxGeometry(36.0, 2.2, 6.8), darkSteelMat);
+export const pBeam = new THREE.Mesh(new THREE.BoxGeometry(36.2, 2.2, 6.8), charcoalBandMat);
 pBeam.position.set(0, 22.0, 77.6); pBeam.castShadow = true;
-export const pCanopy = new THREE.Mesh(new THREE.BoxGeometry(37.5, 0.75, 5.2), silverRoofMat);
-pCanopy.position.set(0, 17.6, 80.2); pCanopy.castShadow = true;
-export const pLed = new THREE.Mesh(new THREE.BoxGeometry(33.5, 0.28, 0.3), ledBlueMat);
-pLed.position.set(0, 17.2, 82.8);
-// Flanking glass curtain walls
+export const pCanopy = new THREE.Mesh(new THREE.BoxGeometry(37.6, 0.72, 5.4), silverRoofMat);
+pCanopy.position.set(0, 17.6, 80.3); pCanopy.castShadow = true;
+export const pLed = new THREE.Mesh(new THREE.BoxGeometry(33.5, 0.16, 0.2), ledBlueMat);
+pLed.position.set(0, 17.22, 82.8);
 for (const side of [-1, 1]) {
-  const glassWing = new THREE.Mesh(new THREE.BoxGeometry(7.2, 10.6, 0.35), blueGlassMat);
+  const glassWing = new THREE.Mesh(new THREE.BoxGeometry(7.2, 10.6, 0.32), blueGlassMat);
   glassWing.position.set(side * 12.2, 11.4, 77.2);
-  // keep mullions slender, walkway center x: -8.6..8.6 wide open!
   portalGroup.add(glassWing);
-  const frameV = new THREE.Mesh(new THREE.BoxGeometry(0.42, 11.0, 0.55), darkSteelMat);
+  const frameV = new THREE.Mesh(new THREE.BoxGeometry(0.42, 11.0, 0.56), charcoalBandMat);
   frameV.position.set(side * 8.6, 11.5, 77.2);
   portalGroup.add(frameV);
   addCollider(side > 0 ? 8.4 : -17.5, side > 0 ? 17.5 : -8.4, 76.6, 78.2, 4, 18, 'portal_wing');
 }
-// Portal sign banner above entry
-export const portalSignTex = makeSignTexture('WELCOME TO HILL DICKINSON STADIUM', 'EVERTON FOOTBALL CLUB · EST. 1878', '#00226e', '#ffffff', '#f0c451', 1024, 180);
+// Architectural brushed-metal portal plaque + warm understated channel title (zero neon blue box!)
+export const portalSignTex = makeArchitecturalPlaqueTexture('SOUTH ATRIUM · BRAMLEY-MOORE DOCK', 'EVERTON FOOTBALL CLUB · EST. 1878 · NIL SATIS NISI OPTIMUM', 1600, 190);
 export const portalSign = new THREE.Mesh(
-  new THREE.BoxGeometry(26, 3.6, 0.4),
-  new THREE.MeshStandardMaterial({ map: portalSignTex, emissive: '#1044b0', emissiveMap: portalSignTex, emissiveIntensity: 0.45 })
+  new THREE.BoxGeometry(24.0, 2.4, 0.24),
+  new THREE.MeshStandardMaterial({ map: portalSignTex, roughness: 0.42, metalness: 0.55 })
 );
-portalSign.position.set(0, 19.6, 80.8);
-portalGroup.add(pPillarL, pPillarR, pBeam, pCanopy, pLed, portalSign);
+portalSign.position.set(0, 19.6, 80.9);
+const portalTrim = new THREE.Mesh(new THREE.BoxGeometry(24.3, 2.65, 0.16), charcoalBandMat);
+portalTrim.position.set(0, 19.6, 80.76);
+portalGroup.add(pPillarL, pPillarR, pBeam, pCanopy, pLed, portalTrim, portalSign);
 shellGroup.add(portalGroup);
 
-// Iconic Curved Silver Roof with Central Rectangular Opening over Pitch (x: ±54, z: ±36)
-export function buildCurvedRoof() {
-  // Build swept multi-ring curved silver barrel roof manually via BufferGeometry
-  const roofGroup = new THREE.Group();
-  const segsU = 48, segsV = 10;
-  function perimeterPt(u, rx, rz) {
-    // smooth rounded-rect interpolation
-    const t = u * Math.PI * 2;
-    const c = Math.cos(t), s = Math.sin(t);
-    const p = 0.28; // squircle softness
-    const sx = Math.sign(c) * Math.pow(Math.abs(c), p);
-    const sz = Math.sign(s) * Math.pow(Math.abs(s), p);
-    return [sx * rx, sz * rz];
-  }
+// Iconic Curved Standing-Seam Silver Aluminum Barrel Roof + Double Shell Soffit + Steel Warren Trusses
+function perimeterPt(u, rx, rz) {
+  const t = u * Math.PI * 2;
+  const c = Math.cos(t), s = Math.sin(t);
+  const p = 0.28;
+  return [Math.sign(c) * Math.pow(Math.abs(c), p) * rx, Math.sign(s) * Math.pow(Math.abs(s), p) * rz];
+}
 
-  const positions = [];
-  const uvs = [];
-  const indices = [];
+function roofArchHeight(tu, tv) {
+  const t = tu * Math.PI * 2;
+  // Barrel arch sweeps higher along the long North/South waterfront flanks & curves gracefully lower over the ends
+  const flankLift = 1.65 * Math.pow(Math.sin(t), 2) * (1 - tv * 0.22);
+  const baseArch = 36.2 + Math.sin(tv * Math.PI) * 5.8 - tv * 8.9;
+  return baseArch + flankLift;
+}
+
+export function buildCurvedRoof() {
+  const roofGroup = new THREE.Group();
+  const segsU = 64, segsV = 14;
+  const stride = segsU + 1;
+
+  // Build double-shell roof: outer silver standing-seam aluminum skin + inner ribbed warm soffit
+  const outPos = [], outUv = [], outIdx = [];
+  const sofPos = [], sofUv = [], sofIdx = [];
+
   for (let v = 0; v <= segsV; v++) {
-    const tv = v / segsV; // 0 = inner rim, 1 = outer eaves
-    const rx = 54 + tv * 50;
-    const rz = 36 + tv * 44;
-    // gentle curved dome arch soaring over pitch!
-    const archY = 33.8 + Math.sin(tv * Math.PI) * 5.2 - tv * 5.8;
+    const tv = v / segsV; // 0 = inner opening rim, 1 = outer eaves bullnose
+    const rx = 54 + tv * 50.8;
+    const rz = 36 + tv * 44.8;
     for (let u = 0; u <= segsU; u++) {
       const tu = u / segsU;
       const [x, z] = perimeterPt(tu, rx, rz);
-      // slight saddle sweep higher on East/West stands or North/South
-      const crown = Math.cos(tu * Math.PI * 2) * 0.9 * (1 - tv * 0.5);
-      positions.push(x, archY + crown, z);
-      uvs.push(tu * 8, tv * 2);
+      const yTop = roofArchHeight(tu, tv);
+      const thickness = 0.72 + Math.sin(tv * Math.PI) * 0.45;
+      outPos.push(x, yTop, z);
+      outUv.push(tu * 18, tv * 3.5);
+      sofPos.push(x, yTop - thickness, z);
+      sofUv.push(tu * 14, tv * 3.0);
     }
   }
-  const stride = segsU + 1;
   for (let v = 0; v < segsV; v++) {
     for (let u = 0; u < segsU; u++) {
       const a = v * stride + u;
       const b = a + 1;
       const c = a + stride;
       const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+      // Verified outward/upward winding for outer skin (dP/du × dP/dv points +Y)
+      outIdx.push(a, b, c, b, d, c);
+      // Inverted winding for inner underside soffit (normals point -Y down into stands/eaves)
+      sofIdx.push(a, c, b, b, c, d);
     }
   }
-  const rGeo = new THREE.BufferGeometry();
-  rGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  rGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  rGeo.setIndex(indices);
-  rGeo.computeVertexNormals();
-  const panels = makeRoofPanels();
-  panels.albedo.repeat.set(14, 5); panels.normal.repeat.set(14, 5);
-  const roofMesh = new THREE.Mesh(rGeo, new THREE.MeshStandardMaterial({
-    color: '#dfe3e8', map: panels.albedo, normalMap: panels.normal, normalScale: new THREE.Vector2(0.6, 0.6),
-    roughness: 0.46, metalness: 0.62, side: THREE.DoubleSide
-  }));
-  roofMesh.castShadow = true; roofMesh.receiveShadow = true;
-  roofGroup.add(roofMesh);
 
-  // Outer fascia rim + inner truss rib ring + glowing Royal Blue LED strips
-  const outerLedPts = [], innerLedPts = [];
+  const outerGeo = new THREE.BufferGeometry();
+  outerGeo.setAttribute('position', new THREE.Float32BufferAttribute(outPos, 3));
+  outerGeo.setAttribute('uv', new THREE.Float32BufferAttribute(outUv, 2));
+  outerGeo.setIndex(outIdx);
+  outerGeo.computeVertexNormals();
+  const outerRoof = new THREE.Mesh(outerGeo, roofPanelMat);
+  outerRoof.castShadow = true;
+  outerRoof.receiveShadow = true;
+  roofGroup.add(outerRoof);
+
+  const soffitGeo = new THREE.BufferGeometry();
+  soffitGeo.setAttribute('position', new THREE.Float32BufferAttribute(sofPos, 3));
+  soffitGeo.setAttribute('uv', new THREE.Float32BufferAttribute(sofUv, 2));
+  soffitGeo.setIndex(sofIdx);
+  soffitGeo.computeVertexNormals();
+  const soffitMesh = new THREE.Mesh(soffitGeo, roofSoffitMat);
+  soffitMesh.receiveShadow = true;
+  roofGroup.add(soffitMesh);
+
+  // Rolled outer aluminum fascia bullnose edge wrapping tv = 1.0 downward to close shell thickness cleanly
+  const edgePts = [], innerEdgePts = [];
   for (let u = 0; u <= segsU; u++) {
     const tu = u / segsU;
-    const [oxp, ozp] = perimeterPt(tu, 103.8, 79.8);
-    outerLedPts.push(new THREE.Vector3(oxp, 28.0, ozp));
-    const [ixp, izp] = perimeterPt(tu, 54.5, 36.5);
-    innerLedPts.push(new THREE.Vector3(ixp, 33.4 + Math.cos(tu * Math.PI * 2) * 0.9, izp));
+    const [ox, oz] = perimeterPt(tu, 104.8, 80.8);
+    const oy = roofArchHeight(tu, 1.0);
+    edgePts.push(new THREE.Vector3(ox, oy - 0.55, oz));
+    const [ix, iz] = perimeterPt(tu, 54.0, 36.0);
+    const iy = roofArchHeight(tu, 0.0);
+    innerEdgePts.push(new THREE.Vector3(ix, iy - 0.4, iz));
   }
-  const outerLedTube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(outerLedPts, true), 64, 0.36, 6, true), ledBlueMat);
-  const innerLedTube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(innerLedPts, true), 64, 0.28, 6, true), ledBlueMat);
-  roofGroup.add(outerLedTube, innerLedTube);
+  const outerBullnose = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edgePts, true), 96, 0.85, 10, true),
+    roofPanelMat
+  );
+  const innerTrim = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(innerEdgePts, true), 72, 0.48, 8, true),
+    charcoalBandMat
+  );
+  roofGroup.add(outerBullnose, innerTrim);
 
-  // Steel Roof Truss Ribs radiating from inner ring to outer fascia
-  for (let i = 0; i < 24; i++) {
-    const tu = i / 24;
-    const [ixp, izp] = perimeterPt(tu, 55, 37);
-    const [oxp, ozp] = perimeterPt(tu, 101, 77);
-    const mid = new THREE.Vector3((ixp + oxp) / 2, 32.4, (izp + ozp) / 2);
-    const len = Math.hypot(oxp - ixp, ozp - izp);
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.35, len), darkSteelMat);
-    rib.position.copy(mid);
-    rib.lookAt(oxp, 25.6, ozp);
-    roofGroup.add(rib);
+  // Translucent ribbed polycarbonate inner skylight band (matches interior bowl photo input_file_5.png!)
+  const polyPos = [], polyUv = [], polyIdx = [];
+  const polySegsV = 3;
+  for (let v = 0; v <= polySegsV; v++) {
+    const tv = (v / polySegsV) * 0.30;
+    const rx = 54.2 + tv * 50.8;
+    const rz = 36.2 + tv * 44.8;
+    for (let u = 0; u <= segsU; u++) {
+      const tu = u / segsU;
+      const [x, z] = perimeterPt(tu, rx, rz);
+      const y = roofArchHeight(tu, tv) - 1.15;
+      polyPos.push(x, y, z);
+      polyUv.push(tu * 18, v / polySegsV);
+    }
   }
+  for (let v = 0; v < polySegsV; v++) {
+    for (let u = 0; u < segsU; u++) {
+      const a = v * stride + u, b = a + 1, c = a + stride, d = c + 1;
+      polyIdx.push(a, c, b, b, c, d);
+    }
+  }
+  const polyGeo = new THREE.BufferGeometry();
+  polyGeo.setAttribute('position', new THREE.Float32BufferAttribute(polyPos, 3));
+  polyGeo.setAttribute('uv', new THREE.Float32BufferAttribute(polyUv, 2));
+  polyGeo.setIndex(polyIdx);
+  polyGeo.computeVertexNormals();
+  roofGroup.add(new THREE.Mesh(polyGeo, polycarbonateMat));
+
+  // Exposed Steel Warren Roof Trusses (radial main cantilevers + inner rim ring + diagonal web struts via InstancedMesh!)
+  const strutTransforms = [];
+  const unitCyl = new THREE.CylinderGeometry(0.19, 0.19, 1.0, 6);
+  const upVec = new THREE.Vector3(0, 1, 0);
+  function pushStrut(p1, p2, thick = 1.0) {
+    const dir = new THREE.Vector3().subVectors(p2, p1);
+    const len = dir.length();
+    if (len < 0.05) return;
+    const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+    const quat = new THREE.Quaternion().setFromUnitVectors(upVec, dir.normalize());
+    const mat4 = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(thick, len, thick));
+    strutTransforms.push(mat4);
+  }
+
+  // 1) Inner Perimeter Warren Truss Ring (above bowl opening, visible in input_file_5.png!)
+  const ringSegs = 48;
+  for (let i = 0; i < ringSegs; i++) {
+    const u0 = i / ringSegs;
+    const u1 = (i + 1) / ringSegs;
+    const [x0, z0] = perimeterPt(u0, 54.4, 36.4);
+    const [x1, z1] = perimeterPt(u1, 54.4, 36.4);
+    const yt0 = roofArchHeight(u0, 0.0) - 0.7;
+    const yt1 = roofArchHeight(u1, 0.0) - 0.7;
+    const yb0 = yt0 - 2.4;
+    const yb1 = yt1 - 2.4;
+    const t0 = new THREE.Vector3(x0, yt0, z0), t1 = new THREE.Vector3(x1, yt1, z1);
+    const b0 = new THREE.Vector3(x0, yb0, z0), b1 = new THREE.Vector3(x1, yb1, z1);
+    pushStrut(t0, t1, 1.15);
+    pushStrut(b0, b1, 1.25);
+    pushStrut(t0, b0, 0.85);
+    pushStrut(i % 2 === 0 ? t0 : b0, i % 2 === 0 ? b1 : t1, 0.78);
+  }
+
+  // 2) 32 Radial Cantilever Warren Trusses + Eaves V-Bracing Columns
+  const radCount = 32;
+  for (let i = 0; i < radCount; i++) {
+    const tu = i / radCount;
+    const t = tu * Math.PI * 2;
+    const bays = 5;
+    for (let b = 0; b < bays; b++) {
+      const v0 = b / bays, v1 = (b + 1) / bays;
+      const [x0, z0] = perimeterPt(tu, 54.4 + v0 * 48.0, 36.4 + v0 * 42.0);
+      const [x1, z1] = perimeterPt(tu, 54.4 + v1 * 48.0, 36.4 + v1 * 42.0);
+      const yt0 = roofArchHeight(tu, v0) - 0.85;
+      const yt1 = roofArchHeight(tu, v1) - 0.85;
+      const d0 = 2.6 + (1 - v0) * 0.9;
+      const d1 = 2.6 + (1 - v1) * 0.9;
+      const tp0 = new THREE.Vector3(x0, yt0, z0), tp1 = new THREE.Vector3(x1, yt1, z1);
+      const bt0 = new THREE.Vector3(x0, yt0 - d0, z0), bt1 = new THREE.Vector3(x1, yt1 - d1, z1);
+      pushStrut(tp0, tp1, 1.05);
+      pushStrut(bt0, bt1, 1.15);
+      pushStrut(tp0, bt0, 0.78);
+      pushStrut(b % 2 === 0 ? tp0 : bt0, b % 2 === 0 ? bt1 : tp1, 0.72);
+    }
+    // Exterior structural columns & diagonal V-braces between masonry crown (y=22.2) & cantilevered eaves
+    const [ex, ez] = perimeterPt(tu, 99.2, 75.8);
+    const [ux, uz] = perimeterPt(tu, 102.8, 78.8);
+    const eavesY = roofArchHeight(tu, 0.95) - 1.3;
+    const basePt = new THREE.Vector3(ex, 22.1, ez);
+    const topOut = new THREE.Vector3(ux, eavesY, uz);
+    const [nx, nz] = perimeterPt((i + 0.5) / radCount, 102.8, 78.8);
+    const topNext = new THREE.Vector3(nx, roofArchHeight((i + 0.5) / radCount, 0.95) - 1.3, nz);
+    pushStrut(basePt, topOut, 1.15);
+    pushStrut(basePt, topNext, 0.82);
+  }
+
+  // 3) 2 Concentric Steel Purlin Rings under overhang soffit
+  for (const tv of [0.32, 0.68]) {
+    for (let i = 0; i < 48; i++) {
+      const u0 = i / 48, u1 = (i + 1) / 48;
+      const [x0, z0] = perimeterPt(u0, 54.4 + tv * 48.0, 36.4 + tv * 42.0);
+      const [x1, z1] = perimeterPt(u1, 54.4 + tv * 48.0, 36.4 + tv * 42.0);
+      const y0 = roofArchHeight(u0, tv) - 3.3;
+      const y1 = roofArchHeight(u1, tv) - 3.3;
+      pushStrut(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1), 0.95);
+    }
+  }
+
+  const trussMat = new THREE.MeshStandardMaterial({ color: '#39414c', roughness: 0.46, metalness: 0.78 });
+  const trussInst = new THREE.InstancedMesh(unitCyl, trussMat, strutTransforms.length);
+  strutTransforms.forEach((m, i) => trussInst.setMatrixAt(i, m));
+  trussInst.instanceMatrix.needsUpdate = true;
+  trussInst.castShadow = false;
+  roofGroup.add(trussInst);
+
   shellGroup.add(roofGroup);
 }
 buildCurvedRoof();
 
-// Front Iconic Roof Sign: "Hill Dickinson Stadium"
-export const mainSignTex = makeSignTexture('Hill Dickinson Stadium', 'BRAMLEY-MOORE DOCK · LIVERPOOL', '#041236', '#ffffff', '#60a5fa', 1400, 230);
-export const mainRoofSignMat = new THREE.MeshStandardMaterial({
-  map: mainSignTex, emissive: '#60a5fa', emissiveMap: mainSignTex, emissiveIntensity: 0.9, roughness: 0.2
+// Front, Rear & Side 3D Extruded Channel Letter Roof Signage (replaces old neon BoxGeometry!)
+const _heroSouthSign = addChannelSign('HILL DICKINSON STADIUM', 0, 27.6, 81.4, 0, {
+  targetHeight: 3.4, maxWidth: 58, depth: 0.42, layers: 6,
+  faceColor: '#f2f0ea', sideColor: '#1e242e', emissiveColor: '#ffe0aa', haloColor: '#ffd28c',
+  letterSpacing: 14, withRails: true,
 });
-export const mainRoofSign = new THREE.Mesh(new THREE.BoxGeometry(58, 7.6, 1.1), mainRoofSignMat);
-mainRoofSign.position.set(0, 32.0, 79.4);
-shellGroup.add(mainRoofSign);
-export const rearRoofSign = mainRoofSign.clone();
-rearRoofSign.position.set(0, 32.0, -79.4); rearRoofSign.rotation.y = Math.PI;
-shellGroup.add(rearRoofSign);
+export const mainSignTex = _heroSouthSign.frontMat.map;
+export const mainRoofSignMat = _heroSouthSign.frontMat;
+export const mainRoofSign = _heroSouthSign.group;
 
-// Distant Historic Dock Warehouses, Cranes & Liverpool Skyline
+const _heroNorthSign = addChannelSign('HILL DICKINSON STADIUM', 0, 27.6, -81.4, Math.PI, {
+  targetHeight: 3.4, maxWidth: 58, depth: 0.42, layers: 6,
+  faceColor: '#f2f0ea', sideColor: '#1e242e', emissiveColor: '#ffe0aa', haloColor: '#ffd28c',
+  letterSpacing: 14, withRails: true,
+});
+export const rearRoofSign = _heroNorthSign.group;
+
+addChannelSign('HILL DICKINSON STADIUM', 105.5, 26.8, 0, Math.PI / 2, {
+  targetHeight: 3.1, maxWidth: 48, depth: 0.38, layers: 5,
+  faceColor: '#f2f0ea', sideColor: '#1e242e', emissiveColor: '#ffe0aa', haloColor: '#ffd28c',
+  letterSpacing: 14, withRails: true,
+});
+addChannelSign('HILL DICKINSON STADIUM', -105.5, 26.8, 0, -Math.PI / 2, {
+  targetHeight: 3.1, maxWidth: 48, depth: 0.38, layers: 5,
+  faceColor: '#f2f0ea', sideColor: '#1e242e', emissiveColor: '#ffe0aa', haloColor: '#ffd28c',
+  letterSpacing: 14, withRails: true,
+});
+
+// === 1883 VICTORIAN HYDRAULIC ENGINE HOUSE (East Dockside — exact match to reference input_file_8.png) ===
+export function buildHydraulicEngineHouse() {
+  const eh = new THREE.Group();
+  eh.position.set(128, 0, 79);
+
+  const slateMat = new THREE.MeshStandardMaterial({ color: '#303642', roughness: 0.72, metalness: 0.14 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: '#1b2028', roughness: 0.52, metalness: 0.78 });
+  const winWarmMat = new THREE.MeshStandardMaterial({
+    color: '#ffe0a3', emissive: '#ffbb66', emissiveIntensity: TIME_PRESETS.day.windowGlow * 0.9,
+    roughness: 0.25, metalness: 0.25,
+  });
+  WINDOW_MATS.push(winWarmMat);
+
+  // Main 2-story rectangular red-brick engine hall (18m × 12m × 10.6m)
+  const hallW = 18.0, hallD = 12.0, hallH = 10.6;
+  const hallBody = new THREE.Mesh(makeWorldBoxGeo(hallW, hallH, hallD, 5.4, 3.6), brickWorldMat);
+  hallBody.position.set(0, hallH * 0.5, 0);
+  hallBody.castShadow = true; hallBody.receiveShadow = true;
+  eh.add(hallBody);
+
+  // Granite base plinth & sandstone string courses + eaves dentil cornice
+  const plinth = new THREE.Mesh(makeWorldBoxGeo(hallW + 0.45, 1.05, hallD + 0.45, 4.4, 2.0), graniteWorldMat);
+  plinth.position.y = 0.52; plinth.receiveShadow = true;
+  eh.add(plinth);
+  for (const [cy, ch, ext] of [[5.35, 0.34, 0.32], [10.45, 0.52, 0.55]]) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(hallW + ext, ch, hallD + ext), precastMat);
+    band.position.y = cy; eh.add(band);
+  }
+
+  // Hipped dark slate roof + raised louvered roof monitor lantern
+  const hipRoof = new THREE.Mesh(new THREE.ConeGeometry(11.4, 4.0, 4), slateMat);
+  hipRoof.rotation.y = Math.PI / 4;
+  hipRoof.scale.set(1.22, 1.0, 0.85);
+  hipRoof.position.y = hallH + 2.0;
+  hipRoof.castShadow = true; hipRoof.receiveShadow = true;
+  eh.add(hipRoof);
+  const lantern = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.5, 3.2), ironMat);
+  lantern.position.y = hallH + 3.45;
+  const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(3.8, 1.1, 4), slateMat);
+  lanternCap.rotation.y = Math.PI / 4; lanternCap.scale.set(1.52, 1.0, 0.72);
+  lanternCap.position.y = hallH + 4.65;
+  eh.add(lantern, lanternCap);
+
+  // Helper: Victorian arched multi-pane window
+  function addArchedWindow(wx, wy, wz, ry, w = 2.0, h = 2.8) {
+    const wg = new THREE.Group();
+    wg.position.set(wx, wy, wz);
+    wg.rotation.y = ry;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.28, h * 0.65, 0.22), precastMat);
+    frame.position.y = -h * 0.175;
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, h * 0.64), winWarmMat);
+    glass.position.set(0, -h * 0.175, 0.12);
+    const archGlass = new THREE.Mesh(new THREE.CircleGeometry(w * 0.5, 14, 0, Math.PI), winWarmMat);
+    archGlass.position.set(0, h * 0.145, 0.12);
+    const archRim = new THREE.Mesh(new THREE.RingGeometry(w * 0.48, w * 0.62, 16, 1, 0, Math.PI), brickWorldMat);
+    archRim.position.set(0, h * 0.145, 0.13);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(w + 0.42, 0.22, 0.34), precastMat);
+    sill.position.set(0, -h * 0.52, 0.08);
+    // Multi-pane iron glazing bars
+    const mV = new THREE.Mesh(new THREE.BoxGeometry(0.08, h * 0.94, 0.06), ironMat);
+    mV.position.set(0, -0.04, 0.14);
+    const mH = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 0.06), ironMat);
+    mH.position.set(0, -h * 0.14, 0.14);
+    wg.add(frame, glass, archGlass, archRim, sill, mV, mH);
+    eh.add(wg);
+  }
+
+  for (const bx of [-5.8, -1.9, 1.9, 5.8]) {
+    addArchedWindow(bx, 3.05, hallD * 0.5 + 0.02, 0, 1.85, 2.55);
+    addArchedWindow(bx, 7.8, hallD * 0.5 + 0.02, 0, 1.85, 2.65);
+    addArchedWindow(bx, 3.05, -hallD * 0.5 - 0.02, Math.PI, 1.85, 2.55);
+    addArchedWindow(bx, 7.8, -hallD * 0.5 - 0.02, Math.PI, 1.85, 2.65);
+  }
+  for (const bz of [-2.8, 2.8]) {
+    addArchedWindow(hallW * 0.5 + 0.02, 3.05, bz, Math.PI / 2, 1.85, 2.55);
+    addArchedWindow(hallW * 0.5 + 0.02, 7.8, bz, Math.PI / 2, 1.85, 2.65);
+    addArchedWindow(-hallW * 0.5 - 0.02, 7.8, bz, -Math.PI / 2, 1.85, 2.65);
+  }
+
+  // Arched South entrance doorway facing dock walkway
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.4, 0.42), precastMat);
+  doorFrame.position.set(-1.9, 1.7, hallD * 0.5 + 0.18);
+  const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.9, 0.25), ironMat);
+  doorLeaf.position.set(-1.9, 1.45, hallD * 0.5 + 0.26);
+  eh.add(doorFrame, doorLeaf);
+
+  // Tall Square Hydraulic Accumulator / Clock Tower on West-South corner
+  const tx = -8.2, tz = 4.2, tw = 5.4, th = 27.6;
+  const tower = new THREE.Mesh(makeWorldBoxGeo(tw, th, tw, 4.8, 3.6), brickWorldMat);
+  tower.position.set(tx, th * 0.5, tz);
+  tower.castShadow = true; tower.receiveShadow = true;
+  eh.add(tower);
+  const tPlinth = new THREE.Mesh(makeWorldBoxGeo(tw + 0.5, 1.6, tw + 0.5, 4.4, 2.0), graniteWorldMat);
+  tPlinth.position.set(tx, 0.8, tz); eh.add(tPlinth);
+  for (const ty of [11.2, 18.8, 25.0, 27.4]) {
+    const tBand = new THREE.Mesh(new THREE.BoxGeometry(tw + (ty === 27.4 ? 0.95 : 0.45), ty === 27.4 ? 0.85 : 0.36, tw + (ty === 27.4 ? 0.95 : 0.45)), ty === 27.4 ? brickWorldMat : precastMat);
+    tBand.position.set(tx, ty, tz); eh.add(tBand);
+  }
+  const tCap = new THREE.Mesh(new THREE.BoxGeometry(tw + 1.1, 0.42, tw + 1.1), graniteWorldMat);
+  tCap.position.set(tx, 28.0, tz); eh.add(tCap);
+  // Belfry arched dark louver slots on all 4 sides near top of tower
+  for (const [ox, oz, ry] of [[0, tw * 0.5 + 0.04, 0], [0, -tw * 0.5 - 0.04, Math.PI], [tw * 0.5 + 0.04, 0, Math.PI / 2], [-tw * 0.5 - 0.04, 0, -Math.PI / 2]]) {
+    for (const lx of [-1.15, 0, 1.15]) {
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.75, 3.2, 0.14), ironMat);
+      const q = new THREE.Quaternion().setFromAxisAngle(yAxis, ry);
+      const pos = new THREE.Vector3(lx, 21.8, 0).applyQuaternion(q).add(new THREE.Vector3(tx + ox, 0, tz + oz));
+      slot.position.copy(pos); slot.rotation.y = ry;
+      eh.add(slot);
+    }
+    const slit = new THREE.Mesh(new THREE.BoxGeometry(0.78, 2.2, 0.12), winWarmMat);
+    const sp = new THREE.Vector3(0, 15.0, 0).applyQuaternion(new THREE.Quaternion().setFromAxisAngle(yAxis, ry)).add(new THREE.Vector3(tx + ox, 0, tz + oz));
+    slit.position.copy(sp); slit.rotation.y = ry;
+    eh.add(slit);
+  }
+
+  // Tall Octagonal Tapered Red-Brick Chimney on NE corner
+  const chX = 10.6, chZ = -4.2;
+  const chBase = new THREE.Mesh(makeWorldBoxGeo(3.6, 3.8, 3.6, 4.0, 3.0), brickWorldMat);
+  chBase.position.set(chX, 1.9, chZ); chBase.castShadow = true; eh.add(chBase);
+  const chShaft = new THREE.Mesh(makeWorldCylGeo(1.12, 1.78, 22.8, 8, 5.2, 3.8), brickWorldMat);
+  chShaft.position.set(chX, 3.8 + 11.4, chZ); chShaft.castShadow = true; eh.add(chShaft);
+  const chCollar = new THREE.Mesh(new THREE.CylinderGeometry(1.48, 1.24, 1.4, 8), brickWorldMat);
+  chCollar.position.set(chX, 26.8, chZ); eh.add(chCollar);
+  const chCap = new THREE.Mesh(new THREE.CylinderGeometry(1.56, 1.48, 0.45, 8), graniteWorldMat);
+  chCap.position.set(chX, 27.6, chZ); eh.add(chCap);
+
+  // Subtle courtyard low curb wall + heritage wrought-iron fence + dockside young birch trees
+  const curbS = new THREE.Mesh(makeWorldBoxGeo(22.0, 0.52, 0.55, 3.6, 1.6), graniteWorldMat);
+  curbS.position.set(0.5, 0.26, 8.2); eh.add(curbS);
+  const fenceTop = new THREE.Mesh(new THREE.BoxGeometry(22.0, 0.08, 0.08), ironMat);
+  fenceTop.position.set(0.5, 1.65, 8.2); eh.add(fenceTop);
+  for (let fx = -10.0; fx <= 11.0; fx += 1.4) {
+    const pick = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.2, 0.06), ironMat);
+    pick.position.set(fx, 1.08, 8.2); eh.add(pick);
+  }
+  const plaqueTex = makeArchitecturalPlaqueTexture('1883 HYDRAULIC TOWER', 'BRAMLEY-MOORE DOCK HERITAGE', 1024, 160);
+  const plaque = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.55, 0.1), new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.4, metalness: 0.5 }));
+  plaque.position.set(-8.2, 2.2, 7.1);
+  eh.add(plaque);
+
+  // Two slender Liverpool waterfront trees in stone planter beds west of the engine house
+  for (const [txp, tzp, sc] of [[-12.2, 6.2, 1.05], [-14.0, 1.2, 0.88]]) {
+    const bed = new THREE.Mesh(makeWorldBoxGeo(2.8, 0.55, 2.8, 3.2, 1.8), graniteWorldMat);
+    bed.position.set(txp, 0.27, tzp); eh.add(bed);
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * sc, 0.18 * sc, 3.6 * sc, 8), new THREE.MeshStandardMaterial({ color: '#4d3b2f', roughness: 0.92 }));
+    trunk.position.set(txp, 2.2 * sc, tzp); trunk.castShadow = true; eh.add(trunk);
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#3b5835', roughness: 0.88 });
+    for (const [lx, ly, lz, lr] of [[0, 4.4, 0, 1.65], [0.9, 3.9, 0.6, 1.15], [-0.85, 4.1, -0.5, 1.2], [0.2, 5.1, -0.3, 1.05]]) {
+      const f = new THREE.Mesh(new THREE.IcosahedronGeometry(lr * sc, 1), leafMat);
+      f.position.set(txp + lx * sc, ly * sc, tzp + lz * sc);
+      f.castShadow = true;
+      eh.add(f);
+    }
+  }
+
+  scene.add(eh);
+  // Colliders (world coords: group at 128, 0, 79)
+  addCollider(128 - 9.2, 128 + 9.2, 79 - 6.2, 79 + 6.2, -1, 14, 'engine_hall');
+  addCollider(128 - 11.2, 128 - 5.2, 79 + 1.2, 79 + 7.2, -1, 30, 'engine_tower');
+  addCollider(128 + 8.6, 128 + 12.6, 79 - 6.2, 79 - 2.2, -1, 30, 'engine_chimney');
+}
+buildHydraulicEngineHouse();
+
+// Distant Historic Dock Warehouses (upgraded to world-mapped brickWorldMat), Cranes & Liverpool Skyline
 export function buildDockBackground() {
   const bgGroup = new THREE.Group();
-  const whMat = new THREE.MeshStandardMaterial({ color: '#703d32', roughness: 0.92 });
-  const whRoofMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.8 });
-  // Red-brick dock warehouses left & right
-  [[-158, 56, 48, 24, 90], [160, 50, 52, 26, 86], [-152, -48, 42, 20, 62], [156, -54, 46, 22, 68]].forEach(([x, z, w, h, d]) => {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), whMat);
+  const whRoofMat = new THREE.MeshStandardMaterial({ color: '#2d333d', roughness: 0.82 });
+  // Red-brick dock warehouses (east warehouse moved clear of 1883 Hydraulic Engine House!)
+  [[-158, 56, 48, 24, 90], [178, 30, 48, 25, 82], [-152, -48, 42, 20, 62], [158, -56, 46, 22, 68]].forEach(([x, z, w, h, d]) => {
+    const body = new THREE.Mesh(makeWorldBoxGeo(w, h, d, 6.2, 4.0), brickWorldMat);
     body.position.set(x, h / 2, z);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 1.5, 2.2, d + 1.5), whRoofMat);
-    roof.position.set(x, h + 1.1, z);
+    body.castShadow = true; body.receiveShadow = true;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 1.4, 2.0, d + 1.4), whRoofMat);
+    roof.position.set(x, h + 1.0, z);
     bgGroup.add(body, roof);
     addCollider(x - w / 2, x + w / 2, z - d / 2, z + d / 2, -2, h + 4, 'dock_warehouse');
   });
-  // Historic hydraulic clock tower chimney silhouette
-  const tower = new THREE.Mesh(new THREE.BoxGeometry(10, 44, 10), whMat);
+
+  // West Historic Clock Tower silhouette
+  const tower = new THREE.Mesh(makeWorldBoxGeo(10, 44, 10, 5.2, 3.8), brickWorldMat);
   tower.position.set(-148, 22, 10);
   const spire = new THREE.Mesh(new THREE.ConeGeometry(7.2, 9, 4), whRoofMat);
   spire.rotation.y = Math.PI / 4; spire.position.set(-148, 48.5, 10);
-  const clockFace = new THREE.Mesh(new THREE.CircleGeometry(2.6, 16), new THREE.MeshStandardMaterial({ color: '#fef9c3', emissive: '#fde68a', emissiveIntensity: 0.4 }));
+  const clockFace = new THREE.Mesh(new THREE.CircleGeometry(2.4, 16), new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#fcd34d', emissiveIntensity: 0.35 }));
   clockFace.position.set(-142.8, 36, 10); clockFace.rotation.y = Math.PI / 2;
   bgGroup.add(tower, spire, clockFace);
   addCollider(-153.2, -142.8, 4.8, 15.2, -2, 50, 'dock_tower');
 
-  // Harbour Cranes Silhouettes
-  [[-132, 98, 0.2], [134, 96, -0.35]].forEach(([x, z, ry]) => {
+  // Harbour Cranes Silhouettes (east crane shifted clear of Engine House plaza)
+  [[-132, 98, 0.2], [156, 94, -0.35]].forEach(([x, z, ry]) => {
     const crane = new THREE.Group();
-    const legMat = darkSteelMat;
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(2.6, 36, 2.6), legMat); mast.position.y = 18;
-    const boom = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.8, 36), legMat); boom.position.set(0, 34, 12); boom.rotation.x = -0.35;
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(4.6, 4.2, 6.2), new THREE.MeshStandardMaterial({ color: '#b45309', roughness: 0.6 })); cab.position.y = 26;
+    const mast = new THREE.Mesh(new THREE.BoxGeometry(2.4, 34, 2.4), darkSteelMat); mast.position.y = 17;
+    const boom = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.7, 34), darkSteelMat); boom.position.set(0, 32, 11); boom.rotation.x = -0.35;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(4.4, 4.0, 5.8), new THREE.MeshStandardMaterial({ color: '#8f4719', roughness: 0.65 })); cab.position.y = 25;
     crane.add(mast, boom, cab); crane.position.set(x, 0, z); crane.rotation.y = ry;
     bgGroup.add(crane);
     addCollider(x - 1.6, x + 1.6, z - 1.6, z + 1.6, -2, 40, 'dock_crane');
   });
 
-  // 리버풀 부두 배후 시가지: 실제 브램리 무어 도크 주변은 고층 타워가 아니라 낮은 벽돌 창고·석조 건물이 대부분이다.
-  // 멀리 갈수록 대기 안개(FogExp2)에 묻혀 푸르스름하게 사라진다.
+  // Liverpool Dockland background skyline (low brick warehouses & stone terraces fading into coastal mist)
   const facade = makeFacadePair();
   const skyRand = seededRand(888);
-  const bldMats = ['#9a6a58', '#8c8a86', '#a8917f', '#78808c', '#8d6252'].map((col) => {
+  const bldMats = ['#8f6354', '#7e7d7b', '#968375', '#6f7782', '#7d574b'].map((col) => {
     const m = new THREE.MeshStandardMaterial({
       color: col, map: facade.map, emissive: '#ffffff', emissiveMap: facade.emissive,
-      emissiveIntensity: TIME_PRESETS.day.windowGlow, roughness: 0.92, metalness: 0.0
+      emissiveIntensity: TIME_PRESETS.day.windowGlow, roughness: 0.92, metalness: 0.0,
     });
     WINDOW_MATS.push(m);
     return m;
   });
-  const roofMatLow = new THREE.MeshStandardMaterial({ color: '#3c424c', roughness: 0.85 });
+  const roofMatLow = new THREE.MeshStandardMaterial({ color: '#353a42', roughness: 0.85 });
   for (let i = 0; i < 64; i++) {
     const ang = (i / 64) * Math.PI * 2 + (skyRand() - 0.5) * 0.05;
-    if (Math.sin(ang) > 0.74) continue; // 남쪽(머지강 방향)은 열어 둔다
-    const dist = 235 + skyRand() * 150;
+    if (Math.sin(ang) > 0.74) continue;
+    const dist = 240 + skyRand() * 150;
     const bx = Math.cos(ang) * dist;
     const bz = Math.sin(ang) * dist;
     const bw = 20 + skyRand() * 30;
     const bd = 16 + skyRand() * 24;
-    const bh = 11 + Math.pow(skyRand(), 1.8) * 48;
+    const bh = 11 + Math.pow(skyRand(), 1.8) * 46;
     const bld = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), bldMats[Math.floor(skyRand() * bldMats.length)]);
     bld.position.set(bx, bh / 2 - 2, bz);
     bld.rotation.y = -ang + (skyRand() - 0.5) * 0.3;

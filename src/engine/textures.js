@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-// === SECTION: TEXTURES ===
+// === SECTION: TEXTURES (v3) ===
 export function makeCanvas(w, h, drawFn) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -8,7 +8,7 @@ export function makeCanvas(w, h, drawFn) {
   drawFn(ctx, w, h);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -31,7 +31,7 @@ export function seededRand(seed) {
 export function makeBrickTextures() {
   const rand = seededRand(1878);
   const colorTex = makeCanvas(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#9c9288'; // pale warm mortar
+    ctx.fillStyle = '#5c524b';
     ctx.fillRect(0, 0, w, h);
     const rows = 16, cols = 6;
     const bh = h / rows, bw = w / cols;
@@ -39,13 +39,12 @@ export function makeBrickTextures() {
       const off = (r % 2) * (bw * 0.5);
       for (let c = -1; c <= cols; c++) {
         const shade = rand();
-        const red = Math.floor(126 + shade * 42);
-        const grn = Math.floor(62 + shade * 24);
-        const blu = Math.floor(48 + shade * 18);
+        const red = Math.floor(100 + shade * 42);
+        const grn = Math.floor(50 + shade * 24);
+        const blu = Math.floor(38 + shade * 18);
         ctx.fillStyle = `rgb(${red},${grn},${blu})`;
         ctx.fillRect(c * bw + off + 2, r * bh + 2, bw - 4, bh - 4);
-        // subtle weathering grain
-        ctx.fillStyle = `rgba(30,10,6,${0.05 + rand() * 0.1})`;
+        ctx.fillStyle = `rgba(24,10,6,${0.06 + rand() * 0.12})`;
         ctx.fillRect(c * bw + off + 2, r * bh + 2, (bw - 4) * (0.2 + rand() * 0.5), bh - 4);
       }
     }
@@ -92,10 +91,75 @@ export function makeStonePlazaTexture() {
   return t;
 }
 
+// 투명 배경 고해상도 채널 레터링 텍스처 (개별 입체 글자 압출용)
+export function makeChannelLetterTexture(text, {
+  font = '800 180px "Helvetica Neue", Arial, system-ui, sans-serif',
+  color = '#f4f1ea',
+  letterSpacing = 8,
+  padX = 48,
+  padY = 36,
+  shadowBlur = 0,
+  shadowColor = 'rgba(255,235,190,0.9)',
+} = {}) {
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = font;
+  const chars = [...text];
+  const widths = chars.map(ch => probe.measureText(ch).width);
+  const totalW = widths.reduce((a, b) => a + b, 0) + Math.max(0, chars.length - 1) * letterSpacing;
+  const match = /(\d+)px/.exec(font);
+  const pxSize = match ? Number(match[1]) : 160;
+  const w = Math.min(4096, Math.max(256, Math.ceil(totalW + padX * 2)));
+  const h = Math.min(1024, Math.max(128, Math.ceil(pxSize * 1.28 + padY * 2)));
+
+  const tex = makeCanvas(w, h, (ctx) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = font;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    if (shadowBlur > 0) {
+      ctx.shadowBlur = shadowBlur;
+      ctx.shadowColor = shadowColor;
+    }
+    ctx.fillStyle = color;
+    let cx = (w - totalW) * 0.5;
+    const cy = h * 0.52;
+    for (let i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i], cx, cy);
+      cx += widths[i] + letterSpacing;
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 16;
+  return { tex, aspect: w / h };
+}
+
+// 어두운 슬레이트/브러시드 메탈 건축 안내 사인 (과장된 네온 박스 제거)
+export function makeArchitecturalPlaqueTexture(text, subText = '', w = 1400, h = 190) {
+  return makeCanvas(w, h, (ctx) => {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#161b24');
+    g.addColorStop(1, '#0e1218');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#c4a86e';
+    ctx.fillRect(0, 0, w, 4);
+    ctx.fillRect(0, h - 4, w, 4);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.font = `700 ${Math.floor(h * 0.36)}px "Helvetica Neue", Arial, system-ui, sans-serif`;
+    ctx.fillText(text, w / 2, subText ? h * 0.40 : h * 0.52);
+    if (subText) {
+      ctx.fillStyle = '#d4bd8d';
+      ctx.font = `600 ${Math.floor(h * 0.17)}px "Helvetica Neue", Arial, system-ui, sans-serif`;
+      ctx.fillText(subText, w / 2, h * 0.72);
+    }
+  });
+}
+
 export function makeEmblemTexture() {
   return makeCanvas(512, 512, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
-    // Shield outer
     ctx.beginPath();
     ctx.moveTo(256, 32);
     ctx.lineTo(436, 98);
@@ -109,25 +173,21 @@ export function makeEmblemTexture() {
     ctx.lineWidth = 14; ctx.strokeStyle = '#ffffff'; ctx.stroke();
     ctx.lineWidth = 5; ctx.strokeStyle = '#f0c451'; ctx.stroke();
 
-    // Inner ring & laurel motif
     ctx.strokeStyle = 'rgba(240,196,81,0.85)';
     ctx.lineWidth = 7;
     ctx.beginPath(); ctx.arc(256, 244, 128, Math.PI * 0.78, Math.PI * 1.22); ctx.stroke();
     ctx.beginPath(); ctx.arc(256, 244, 128, -Math.PI * 0.22, Math.PI * 0.22); ctx.stroke();
 
-    // Prince Rupert's Tower silhouette
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.moveTo(202, 348); ctx.lineTo(202, 232); ctx.lineTo(222, 224);
     ctx.lineTo(222, 178); ctx.lineTo(256, 132); ctx.lineTo(290, 178);
     ctx.lineTo(290, 224); ctx.lineTo(310, 232); ctx.lineTo(310, 348);
     ctx.closePath(); ctx.fill();
-    // Tower roof stripe & arch door
     ctx.fillStyle = '#002c88';
     ctx.fillRect(244, 294, 24, 54);
     ctx.beginPath(); ctx.arc(256, 294, 12, Math.PI, 0); ctx.fill();
     ctx.fillRect(244, 210, 24, 22);
-    // Ribbon banner
     ctx.fillStyle = '#f0c451';
     ctx.fillRect(114, 366, 284, 46);
     ctx.strokeStyle = '#001e6b'; ctx.lineWidth = 4;
@@ -136,7 +196,6 @@ export function makeEmblemTexture() {
     ctx.font = 'bold 31px Georgia, serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('EVERTON · 1878', 256, 390);
-    // Top stars/year
     ctx.fillStyle = '#f0c451';
     ctx.font = 'bold 26px sans-serif';
     ctx.fillText('EST. 1878', 256, 102);
@@ -146,69 +205,37 @@ export function makeEmblemTexture() {
 export function makePitchTexture() {
   const rand = seededRand(909);
   return makeCanvas(2048, 1360, (ctx, w, h) => {
-    const padX = w * (5.5 / 116); // run-off margin inside 116 x 77 texture
+    const padX = w * (5.5 / 116);
     const padY = h * (4.5 / 77);
     const pw = w - padX * 2;
     const ph = h - padY * 2;
-
-    ctx.fillStyle = '#1e6e2e';
-    ctx.fillRect(0, 0, w, h);
-
-    // Alternating mowed stripes across length
-    const stripes = 18;
-    const sw = pw / stripes;
+    ctx.fillStyle = '#1e6e2e'; ctx.fillRect(0, 0, w, h);
+    const stripes = 18, sw = pw / stripes;
     for (let i = 0; i < stripes; i++) {
       ctx.fillStyle = i % 2 === 0 ? '#278839' : '#1f742f';
       ctx.fillRect(padX + i * sw, padY, sw + 0.5, ph);
     }
-    // Cross-mow faint sheen
-    for (let j = 0; j < 10; j++) {
-      ctx.fillStyle = j % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.035)';
-      ctx.fillRect(padX, padY + j * (ph / 10), pw, ph / 10);
-    }
-    // Grass grain noise
     for (let k = 0; k < 22000; k++) {
       ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.05)';
       ctx.fillRect(rand() * w, rand() * h, 2, 2);
     }
-
-    // Crisp white lines (scaled from 105 x 68 m)
     const sx = pw / 105, sy = ph / 68;
     ctx.strokeStyle = 'rgba(248, 252, 255, 0.94)';
     ctx.fillStyle = 'rgba(248, 252, 255, 0.94)';
     ctx.lineWidth = Math.max(4, sx * 0.16);
-
-    // Outer pitch lines
     ctx.strokeRect(padX, padY, pw, ph);
-    // Halfway line
     ctx.beginPath(); ctx.moveTo(w / 2, padY); ctx.lineTo(w / 2, padY + ph); ctx.stroke();
-    // Center circle & spot
     ctx.beginPath(); ctx.arc(w / 2, h / 2, 9.15 * sx, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.arc(w / 2, h / 2, 0.35 * sx, 0, Math.PI * 2); ctx.fill();
-
-    // Left & Right penalty areas (16.5m x 40.32m), goal areas (5.5m x 18.32m), spots, arcs
-    const penW = 16.5 * sx, penH = 40.32 * sy;
-    const goalW = 5.5 * sx, goalH = 18.32 * sy;
-    const spotOff = 11 * sx;
-
-    // West (left)
+    const penW = 16.5 * sx, penH = 40.32 * sy, goalW = 5.5 * sx, goalH = 18.32 * sy, spotOff = 11 * sx;
     ctx.strokeRect(padX, h / 2 - penH / 2, penW, penH);
     ctx.strokeRect(padX, h / 2 - goalH / 2, goalW, goalH);
     ctx.beginPath(); ctx.arc(padX + spotOff, h / 2, 0.3 * sx, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(padX + spotOff, h / 2, 9.15 * sx, -0.92, 0.92); ctx.stroke();
-
-    // East (right)
     ctx.strokeRect(padX + pw - penW, h / 2 - penH / 2, penW, penH);
     ctx.strokeRect(padX + pw - goalW, h / 2 - goalH / 2, goalW, goalH);
     ctx.beginPath(); ctx.arc(padX + pw - spotOff, h / 2, 0.3 * sx, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(padX + pw - spotOff, h / 2, 9.15 * sx, Math.PI - 0.92, Math.PI + 0.92); ctx.stroke();
-
-    // Corner arcs
-    const cr = 1.4 * sx;
-    ctx.beginPath(); ctx.arc(padX, padY, cr, 0, Math.PI / 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(padX + pw, padY, cr, Math.PI / 2, Math.PI); ctx.stroke();
-    ctx.beginPath(); ctx.arc(padX, padY + ph, cr, -Math.PI / 2, 0); ctx.stroke();
-    ctx.beginPath(); ctx.arc(padX + pw, padY + ph, cr, Math.PI, Math.PI * 1.5); ctx.stroke();
   });
 }
 
@@ -227,23 +254,23 @@ export function makeGoalNetTexture() {
   return t;
 }
 
-export function makeSignTexture(text, subText = '', bg = '#002b80', fg = '#ffffff', accent = '#f0c451', w = 1024, h = 220) {
+export function makeSignTexture(text, subText = '', bg = '#0b1830', fg = '#f8fafc', accent = '#d4b46f', w = 1024, h = 220) {
   return makeCanvas(w, h, (ctx) => {
-    const g = ctx.createLinearGradient(0, 0, w, h);
+    const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, bg);
-    g.addColorStop(1, '#041236');
+    g.addColorStop(1, '#060c1b');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = accent; ctx.lineWidth = 6;
-    ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.strokeStyle = accent; ctx.lineWidth = 3;
+    ctx.strokeRect(10, 10, w - 20, h - 20);
     ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     if (subText) {
-      ctx.font = `900 ${Math.floor(h * 0.34)}px system-ui, sans-serif`;
-      ctx.fillText(text, w / 2, h * 0.41);
+      ctx.font = `800 ${Math.floor(h * 0.34)}px "Helvetica Neue", Arial, system-ui, sans-serif`;
+      ctx.fillText(text, w / 2, h * 0.40);
       ctx.fillStyle = accent;
-      ctx.font = `700 ${Math.floor(h * 0.19)}px system-ui, sans-serif`;
+      ctx.font = `600 ${Math.floor(h * 0.18)}px "Helvetica Neue", Arial, system-ui, sans-serif`;
       ctx.fillText(subText, w / 2, h * 0.72);
     } else {
-      ctx.font = `900 ${Math.floor(h * 0.42)}px system-ui, sans-serif`;
+      ctx.font = `800 ${Math.floor(h * 0.42)}px "Helvetica Neue", Arial, system-ui, sans-serif`;
       ctx.fillText(text, w / 2, h * 0.52);
     }
   });
@@ -253,33 +280,34 @@ export function makeFloorArrowTexture() {
   return makeCanvas(1024, 512, (ctx, w, h) => {
     ctx.fillStyle = 'rgba(0,40,120,0.92)';
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 10;
-    ctx.strokeRect(12, 12, w - 24, h - 24);
+    ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 8;
+    ctx.strokeRect(14, 14, w - 28, h - 28);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = '#f0c451';
-    ctx.font = 'bold 48px system-ui, sans-serif';
+    ctx.font = 'bold 48px "Helvetica Neue", system-ui, sans-serif';
     ctx.fillText('▲ PITCH & LOCKER ROOM', w / 2, 120);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 42px system-ui, sans-serif';
+    ctx.font = 'bold 42px "Helvetica Neue", system-ui, sans-serif';
     ctx.fillText('◀ OFFICIAL FAN SHOP          HERITAGE MUSEUM ▶', w / 2, 310);
     ctx.fillStyle = '#93c5fd';
-    ctx.font = '600 32px system-ui, sans-serif';
+    ctx.font = '600 32px "Helvetica Neue", system-ui, sans-serif';
     ctx.fillText('WEST CONCOURSE                           EAST CONCOURSE', w / 2, 395);
   });
 }
 
 export function makeLedStripTexture() {
   const t = makeCanvas(2048, 128, (ctx, w, h) => {
-    ctx.fillStyle = '#002c99'; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#ffffff';
-    const phrases = ['HILL DICKINSON STADIUM', 'EVERTON FC · EST. 1878', 'NIL SATIS NISI OPTIMUM', 'COYB · UP THE TOFFEES', 'BRAMLEY-MOORE DOCK'];
+    ctx.fillStyle = '#002c8f'; ctx.fillRect(0, 0, w, h);
+    const phrases = ['HILL DICKINSON STADIUM', 'EVERTON FC', 'HILL DICKINSON STADIUM', 'NIL SATIS NISI OPTIMUM', 'EVERTON FC · 1878'];
     const seg = w / phrases.length;
-    ctx.font = '900 44px system-ui, sans-serif';
+    ctx.font = '900 40px "Helvetica Neue", Arial, system-ui, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     phrases.forEach((p, i) => {
-      if (i % 2 === 1) { ctx.fillStyle = '#0c4bd6'; ctx.fillRect(i * seg, 0, seg, h); }
-      ctx.fillStyle = i % 2 === 0 ? '#f0c451' : '#ffffff';
+      if (i % 2 === 1) { ctx.fillStyle = '#0a46c8'; ctx.fillRect(i * seg, 0, seg, h); }
+      ctx.fillStyle = '#f8fafc';
       ctx.fillText(p, i * seg + seg / 2, h / 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.fillRect(i * seg, 0, 2, h);
     });
   });
   t.wrapS = THREE.RepeatWrapping;
@@ -367,7 +395,6 @@ export function makeMarbleTileTexture(base = '#e8edf4', line = '#cbd5e1') {
   return t;
 }
 
-// assets/textures/crest.png (사용자 제공 엠블럼) 를 한 번만 불러 유니폼 가슴 마크에 덧그린다.
 let _crestImg = null, _crestReady = false;
 const _crestWaiters = [];
 function withCrest(cb) {
@@ -384,7 +411,7 @@ export function makeJerseyFrontTexture(body = '#0038a8', trim = '#ffffff') {
   const tex = makeJerseyFrontTextureBase(body, trim);
   withCrest((img) => {
     const ctx = tex.image.getContext('2d');
-    const sz = 58; // 가슴 위치(왼쪽 가슴)에 비율 유지로 그림
+    const sz = 58;
     ctx.clearRect(178 - sz / 2 - 2, 92 - sz / 2 - 2, sz + 4, sz + 4);
     ctx.fillStyle = body; ctx.fillRect(178 - sz / 2 - 2, 92 - sz / 2 - 2, sz + 4, sz + 4);
     ctx.drawImage(img, 178 - sz / 2, 92 - sz / 2, sz, sz);
@@ -396,23 +423,19 @@ export function makeJerseyFrontTexture(body = '#0038a8', trim = '#ffffff') {
 function makeJerseyFrontTextureBase(body = '#0038a8', trim = '#ffffff') {
   return makeCanvas(256, 320, (ctx, w, h) => {
     ctx.fillStyle = body; ctx.fillRect(0, 0, w, h);
-    // subtle diagonal weave
     ctx.strokeStyle = 'rgba(255,255,255,0.05)'; ctx.lineWidth = 6;
     for (let i = -h; i < w + h; i += 24) {
       ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i + 120, h); ctx.stroke();
     }
-    // Collar V-trim
     ctx.fillStyle = trim;
     ctx.fillRect(72, 0, 112, 22);
     ctx.fillStyle = body;
     ctx.beginPath(); ctx.moveTo(96, 0); ctx.lineTo(128, 42); ctx.lineTo(160, 0); ctx.closePath(); ctx.fill();
-    // Small front crest
     ctx.fillStyle = '#0c4bd6';
     ctx.beginPath(); ctx.arc(178, 92, 24, 0, Math.PI * 2); ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = '#f0c451'; ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center';
     ctx.fillText('EFC', 178, 97);
-    // Subtle front sponsor-style emblem bar
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     ctx.font = '900 26px system-ui, sans-serif';
     ctx.fillText('HILL DICKINSON', 128, 178);
@@ -442,32 +465,24 @@ export function makeJerseyBackTexture(name, number, body = '#0038a8', trim = '#f
 export function makeFaceTexture(skin, hairColor, beard = false) {
   return makeCanvas(256, 256, (ctx, w, h) => {
     ctx.fillStyle = skin; ctx.fillRect(0, 0, w, h);
-    // cheeks warmth
     ctx.fillStyle = 'rgba(220,100,90,0.16)';
     ctx.beginPath(); ctx.arc(72, 148, 26, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(184, 148, 26, 0, Math.PI * 2); ctx.fill();
-    // eyebrows
     ctx.fillStyle = hairColor;
-    ctx.fillRect(62, 86, 46, 10);
-    ctx.fillRect(148, 86, 46, 10);
-    // eyes
+    ctx.fillRect(62, 86, 46, 10); ctx.fillRect(148, 86, 46, 10);
     ctx.fillStyle = '#fff';
     ctx.beginPath(); ctx.ellipse(85, 114, 16, 11, 0, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(171, 114, 16, 11, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#1e293b';
     ctx.beginPath(); ctx.arc(85, 114, 7, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(171, 114, 7, 0, Math.PI * 2); ctx.fill();
-    // nose
     ctx.strokeStyle = 'rgba(120,70,40,0.45)'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(128, 118); ctx.lineTo(122, 152); ctx.lineTo(136, 156); ctx.stroke();
-    // beard/stubble
     if (beard) {
-      ctx.fillStyle = hairColor;
-      ctx.globalAlpha = 0.48;
+      ctx.fillStyle = hairColor; ctx.globalAlpha = 0.48;
       ctx.beginPath(); ctx.ellipse(128, 206, 72, 46, 0, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1;
     }
-    // smile
     ctx.strokeStyle = '#7c3f34'; ctx.lineWidth = 6; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(128, 174, 28, 0.2, Math.PI - 0.2); ctx.stroke();
   });
@@ -477,14 +492,12 @@ export function makeTacticsBoardTexture() {
   return makeCanvas(1024, 640, (ctx, w, h) => {
     ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, w - 10, h - 10);
-    // Mini green pitch on left
     ctx.fillStyle = '#1e7c34'; ctx.fillRect(42, 72, 620, 480);
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 4;
     ctx.strokeRect(52, 82, 600, 460);
     ctx.beginPath(); ctx.moveTo(352, 82); ctx.lineTo(352, 542); ctx.stroke();
     ctx.beginPath(); ctx.arc(352, 312, 65, 0, Math.PI * 2); ctx.stroke();
     ctx.strokeRect(52, 192, 95, 240); ctx.strokeRect(557, 192, 95, 240);
-    // 4-2-3-1 Blue magnets
     const pts = [[85,312,'1'],[195,140,'3'],[185,250,'5'],[185,375,'6'],[195,485,'23'],
                  [315,245,'4'],[315,380,'8'],[445,170,'11'],[435,312,'17'],[445,455,'7'],[555,312,'9']];
     pts.forEach(([px, py, num]) => {
@@ -493,12 +506,10 @@ export function makeTacticsBoardTexture() {
       ctx.fillStyle = '#fff'; ctx.font = 'bold 18px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(num, px, py);
     });
-    // Arrows
     ctx.strokeStyle = '#facc15'; ctx.lineWidth = 5; ctx.setLineDash([10, 7]);
     ctx.beginPath(); ctx.moveTo(215, 140); ctx.lineTo(410, 125); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(455, 312); ctx.lineTo(540, 312); ctx.stroke();
     ctx.setLineDash([]);
-    // Notes panel
     ctx.fillStyle = '#002b80'; ctx.font = '900 34px system-ui, sans-serif'; ctx.textAlign = 'left';
     ctx.fillText('MATCHDAY PLAN — 4-2-3-1', 42, 46);
     ctx.fillStyle = '#0f172a'; ctx.font = 'bold 26px system-ui, sans-serif';
@@ -530,7 +541,6 @@ export function makeFrameArtTexture(title, sub, hue = '#003399') {
     const g = ctx.createLinearGradient(0, 0, w, h);
     g.addColorStop(0, hue); g.addColorStop(1, '#07122b');
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-    // stylized arch stadium silhouette
     ctx.fillStyle = 'rgba(255,255,255,0.12)';
     ctx.beginPath(); ctx.ellipse(256, 220, 200, 95, 0, Math.PI, 0); ctx.fill();
     ctx.strokeStyle = '#f0c451'; ctx.lineWidth = 5; ctx.strokeRect(18, 18, w - 36, h - 36);
@@ -578,10 +588,7 @@ export function makeFootballTexture() {
   });
 }
 
-
-
-// 외부 이미지(assets/textures/*.png)가 있으면 사용하고, 없거나 로드에 실패하면 내장 캔버스 텍스처를 그대로 사용한다.
-// (예전 구현은 파일이 없어도 빈 텍스처를 반환해서 해당 면이 검게 렌더링되었다.)
+// 외부 이미지(assets/textures/*.png)가 있으면 교체하고 없으면 내장 캔버스 텍스처를 유지한다.
 export function loadTextureWithFallback(url, fallbackTex, opts = {}) {
   if (!url || !THREE.TextureLoader) return fallbackTex;
   const wrapS = opts.wrapS ?? THREE.RepeatWrapping;
@@ -594,8 +601,6 @@ export function loadTextureWithFallback(url, fallbackTex, opts = {}) {
   new THREE.TextureLoader().load(
     url,
     (loaded) => {
-      // 로드 성공 시, 같은 Texture 객체의 이미지를 교체해서 이미 만들어진 머티리얼이 그대로 새 이미지를 쓰게 한다.
-      // 크기가 다른 이미지로 바꿀 때는 GPU 텍스처를 새로 만들어야 한다(불변 저장소) → dispose 후 갱신
       fallbackTex.dispose();
       fallbackTex.image = loaded.image;
       fallbackTex.needsUpdate = true;

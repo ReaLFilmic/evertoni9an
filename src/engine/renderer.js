@@ -1,7 +1,16 @@
 import * as THREE from 'three';
 import { TIME_PRESETS } from '../config.js';
-import { makeBrickTextures, loadTextureWithFallback, seededRand } from './textures.js';
-import { makeConcrete, makeSetts, makeWorldMappedMaterial } from './photoreal.js';
+import { loadTextureWithFallback, makeBrickTextures, seededRand } from './textures.js';
+import {
+  makeConcrete,
+  makeCurtainWallGlassPBR,
+  makeDarkGranitePBR,
+  makeDockBrickPBR,
+  makePolycarbonateBand,
+  makeRoofPanels,
+  makeSetts,
+  makeWorldMappedMaterial,
+} from './photoreal.js';
 
 // === SECTION: RENDERER ===
 export const canvas = document.getElementById('c');
@@ -18,15 +27,20 @@ export const scene = new THREE.Scene();
 scene.background = new THREE.Color(TIME_PRESETS.day.fogColor);
 scene.fog = new THREE.FogExp2(TIME_PRESETS.day.fogColor, TIME_PRESETS.day.fogDensity);
 
-export const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 950);
+export const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 1000);
 
 // 동적 참조들 (시간대 전환 시 main.js 가 갱신)
-export const DYNAMIC_LEDS = [];       // Emissive blue LED strips / signage accents
+export const DYNAMIC_LEDS = [];       // Emissive blue LED strips / interior ribbon accents
 export const FLOOD_PANELS = [];       // Roof floodlight fixtures
 export const FLOOD_LIGHTS = [];       // Pitch point/spot fill lights
 export const VOLUMETRIC_CONES = [];   // Soft light beams inside bowl at night
-export const WINDOW_MATS = [];        // Skyline window emissive materials
+export const WINDOW_MATS = [];        // Warm interior glazed windows & skyline materials
 export const LAMP_LIGHTS = [];        // Dock lamp bulbs
+export const CHANNEL_SIGN_MATS = [];  // 3D extruded channel letter front faces
+export const CHANNEL_HALO_MATS = [];  // Soft rear halo glow on channel letters
+export const UPLIGHT_MATS = [];       // Subtle warm brick pier uplight wash planes
+export const ARCH_UPLIGHTS = [];      // Warm architectural point lights grazing brick/crests
+
 export const worldState = {
   waterMesh: null,
   waterTex: null,
@@ -68,17 +82,17 @@ void main() {
   col = mix(cBelow, col, smoothstep(-0.12, 0.015, h));
   vec3 sd = normalize(uSunDir);
   float s = max(dot(d, sd), 0.0);
-  float glow = pow(s, 8.0) * 0.26 + pow(s, 64.0) * 0.5;
+  float glow = pow(s, 7.0) * 0.28 + pow(s, 64.0) * 0.52;
   float disc = smoothstep(0.99955, 0.99985, s) * 16.0 * uSunDisc;
   col += uSunCol * (glow + disc);
   if (h > 0.005) {
     vec2 uv = d.xz / (h * 0.9 + 0.12) * 0.9 + vec2(uTime * 0.006, uTime * 0.002);
     float n = fbm(uv * 1.15);
-    float cov = smoothstep(1.0 - uCover, 1.0 - uCover + 0.32, n);
+    float cov = smoothstep(1.0 - uCover, 1.0 - uCover + 0.34, n);
     float n2 = fbm(uv * 1.15 + sd.xz * 0.08);
     float lit = clamp((n - n2) * 5.0 + 0.62, 0.0, 1.0);
     vec3 cc = mix(uCloudShade, uCloudLit, lit);
-    cc += uSunCol * pow(s, 6.0) * 0.35 * (1.0 - uNight);
+    cc += uSunCol * pow(s, 5.0) * 0.42 * (1.0 - uNight);
     col = mix(col, cc, cov * smoothstep(0.0, 0.14, h) * uCloudOpacity);
   }
   gl_FragColor = vec4(col, 1.0);
@@ -97,12 +111,11 @@ function makeSkyMaterial(discGain = 1) {
 }
 
 export const skyMat = makeSkyMaterial(1);
-export const skyDome = new THREE.Mesh(new THREE.SphereGeometry(520, 48, 32), skyMat);
+export const skyDome = new THREE.Mesh(new THREE.SphereGeometry(560, 48, 32), skyMat);
 skyDome.renderOrder = -10;
 skyDome.frustumCulled = false;
 scene.add(skyDome);
 
-// 환경광(IBL)용: 같은 하늘 셰이더를 작은 구에 그려 PMREM 으로 구워 scene.environment 로 쓴다.
 const envScene = new THREE.Scene();
 const envSkyMat = makeSkyMaterial(0.45);
 envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 20), envSkyMat));
@@ -112,10 +125,9 @@ let envRT = null;
 function applyPresetToSky(mat, p, isEnv) {
   const u = mat.uniforms;
   u.cTop.value.set(p.skyTop); u.cMid.value.set(p.skyMid); u.cHor.value.set(p.skyHorizon);
-  // 수평선 아래: 화면용은 원래 색, 환경광용은 광장 바닥에서 튀어오르는 빛(바운스)을 흉내
   if (isEnv) {
-    const bounce = new THREE.Color('#8b8e92').multiplyScalar(0.55 * (1.0 - p.nightMix * 0.85));
-    u.cBelow.value.set(p.skyBot).lerp(bounce, 0.6);
+    const bounce = new THREE.Color('#8e8983').multiplyScalar(0.55 * (1.0 - p.nightMix * 0.85));
+    u.cBelow.value.set(p.skyBot).lerp(bounce, 0.58);
   } else u.cBelow.value.set(p.skyBot);
   u.uSunDir.value.set(...p.sunPos).normalize();
   u.uSunCol.value.set(p.sunColor);
@@ -129,7 +141,6 @@ export function refreshEnvironment() {
   scene.environment = envRT.texture;
 }
 
-// main.js 의 setTimeMode 가 호출하는 기존 API 이름을 유지한다.
 export function paintSky(preset) {
   worldState.preset = preset;
   applyPresetToSky(skyMat, preset, false);
@@ -140,15 +151,13 @@ export function paintSky(preset) {
   applyLightingMood();
 }
 
-// 실내(콘코스/라커룸/터널/박물관/팬샵)에서는 하늘빛 환경광과 반구광을 줄여 "실내 조명" 느낌을 만든다.
 let baseEnvIntensity = TIME_PRESETS.day.envIntensity;
 let baseHemiIntensity = TIME_PRESETS.day.hemiIntensity;
 export function applyLightingMood() {
   const b = worldState.indoor;
   scene.environmentIntensity = baseEnvIntensity * (1 - 0.88 * b);
   hemiLight.intensity = baseHemiIntensity * (1 - 0.45 * b);
-  // 실내는 인공조명(포인트라이트)이 강해 하얗게 날아가기 쉬우므로 노출을 낮춘다
-  renderer.toneMappingExposure = worldState.preset.exposure * (1 - 0.4 * b);
+  renderer.toneMappingExposure = worldState.preset.exposure * (1 - 0.36 * b);
 }
 export function updateSky(time, camPos) {
   skyMat.uniforms.uTime.value = time;
@@ -165,11 +174,11 @@ sunLight.position.set(...TIME_PRESETS.day.sunPos);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(4096, 4096);
 sunLight.shadow.camera.near = 20;
-sunLight.shadow.camera.far = 380;
-sunLight.shadow.camera.left = -135;
-sunLight.shadow.camera.right = 135;
-sunLight.shadow.camera.top = 135;
-sunLight.shadow.camera.bottom = -135;
+sunLight.shadow.camera.far = 420;
+sunLight.shadow.camera.left = -150;
+sunLight.shadow.camera.right = 150;
+sunLight.shadow.camera.top = 150;
+sunLight.shadow.camera.bottom = -150;
 sunLight.shadow.bias = -0.0003;
 sunLight.shadow.normalBias = 0.05;
 sunLight.shadow.radius = 2.2;
@@ -182,7 +191,7 @@ export const sr = seededRand(121);
 for (let i = 0; i < 900; i++) {
   const th = sr() * Math.PI * 2;
   const ph = sr() * Math.PI * 0.46;
-  const r = 480;
+  const r = 510;
   starPts[i * 3] = Math.sin(ph) * Math.cos(th) * r;
   starPts[i * 3 + 1] = Math.cos(ph) * r + 15;
   starPts[i * 3 + 2] = Math.sin(ph) * Math.sin(th) * r;
@@ -195,45 +204,167 @@ scene.add(stars);
 
 paintSky(TIME_PRESETS.day);
 
-// === SECTION: SHARED MATERIAL LIBRARY ===
-// 벽돌: 리버풀 도크 특유의 붉은 벽돌 — 법선(범프)과 거친 표면.
-export const brickTextures = makeBrickTextures();
-loadTextureWithFallback('./assets/textures/brick.png', brickTextures.colorTex, { repeat: [16, 4], colorSpace: THREE.SRGBColorSpace });
-brickTextures.colorTex.anisotropy = 16;
+// === SECTION: SHARED MATERIAL LIBRARY (v3 PBR) ===
+export const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
+export function boostAnisotropy(tex, n = 16) { if (tex) tex.anisotropy = Math.min(n, MAX_ANISO); return tex; }
+
+// 리버풀 도크 적갈색 벽돌 PBR (albedo + Sobel normal + roughness)
+export const brickPbr = makeDockBrickPBR();
+export const brickTextures = makeBrickTextures(); // 호환용 유지
+loadTextureWithFallback('./assets/textures/brick.png', brickPbr.albedo, { repeat: [4, 2], colorSpace: THREE.SRGBColorSpace });
 export const brickMat = new THREE.MeshStandardMaterial({
-  map: brickTextures.colorTex, bumpMap: brickTextures.bumpTex, bumpScale: 0.34, roughness: 0.92, metalness: 0.0
+  map: brickPbr.albedo,
+  normalMap: brickPbr.normal,
+  normalScale: new THREE.Vector2(1.05, 1.05),
+  roughnessMap: brickPbr.roughness,
+  roughness: 0.94,
+  metalness: 0.02,
 });
+[brickPbr.albedo, brickPbr.normal, brickPbr.roughness].forEach(t => boostAnisotropy(t));
 
-// 도크 바닥: 화강암 세트(작은 포석). assets/textures/plaza.png 가 있으면 색 맵만 덮어쓴다.
+// 다크 화강암 기단 / 안벽 석재 PBR
+export const granitePbr = makeDarkGranitePBR();
+export const plinthStoneMat = new THREE.MeshStandardMaterial({
+  map: granitePbr.albedo,
+  normalMap: granitePbr.normal,
+  normalScale: new THREE.Vector2(1.0, 1.0),
+  roughnessMap: granitePbr.roughness,
+  roughness: 0.85,
+  metalness: 0.04,
+});
+export const darkGraniteMat = plinthStoneMat;
+[granitePbr.albedo, granitePbr.normal, granitePbr.roughness].forEach(t => boostAnisotropy(t));
+
+// 도크 바닥: 화강암 세트(코블스톤 포석)
 const setts = makeSetts();
-setts.albedo.repeat.set(310 / 3.1, 230 / 3.1);
-setts.normal.repeat.set(310 / 3.1, 230 / 3.1);
-export const stonePlazaMap = loadTextureWithFallback('./assets/textures/plaza.png', setts.albedo, { repeat: [310 / 3.1, 230 / 3.1], colorSpace: THREE.SRGBColorSpace });
+setts.albedo.repeat.set(310 / 2.9, 230 / 2.9);
+setts.normal.repeat.set(310 / 2.9, 230 / 2.9);
+export const stonePlazaMap = loadTextureWithFallback('./assets/textures/plaza.png', setts.albedo, { repeat: [310 / 2.9, 230 / 2.9], colorSpace: THREE.SRGBColorSpace });
 export const stonePlazaMat = new THREE.MeshStandardMaterial({
-  map: stonePlazaMap, normalMap: setts.normal, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.78, metalness: 0.0, color: '#d6d2cc'
+  map: stonePlazaMap,
+  normalMap: setts.normal,
+  normalScale: new THREE.Vector2(0.95, 0.95),
+  roughness: 0.78,
+  metalness: 0.0,
+  color: '#cfc9c2',
 });
 
-// 콘크리트(세계좌표 트라이플래너): 계단·스탠드 단·기초에 공통 사용
+// 콘크리트 / 프리캐스트 석재 코핑
 const concrete = makeConcrete();
-export const concreteMat = makeWorldMappedMaterial({ color: '#c9cdd3', roughness: 0.88, metalness: 0.0 }, concrete.albedo, concrete.normal, 4.2);
-export const stadiumConcreteDark = makeWorldMappedMaterial({ color: '#6f788a', roughness: 0.92, metalness: 0.0 }, concrete.albedo, concrete.normal, 3.6);
-export const whiteStepMat = makeWorldMappedMaterial({ color: '#c3c8cf', roughness: 0.74, metalness: 0.0 }, concrete.albedo, concrete.normal, 3.0);
+export const concreteMat = makeWorldMappedMaterial({ color: '#c4c9d0', roughness: 0.88, metalness: 0.0 }, concrete.albedo, concrete.normal, 4.2);
+export const stadiumConcreteDark = makeWorldMappedMaterial({ color: '#5f6878', roughness: 0.92, metalness: 0.0 }, concrete.albedo, concrete.normal, 3.6);
+export const whiteStepMat = makeWorldMappedMaterial({ color: '#b9bfc7', roughness: 0.72, metalness: 0.0 }, concrete.albedo, concrete.normal, 3.0);
+export const precastMat = makeWorldMappedMaterial({ color: '#8f8880', roughness: 0.84, metalness: 0.0 }, concrete.albedo, concrete.normal, 3.2);
 
-export const darkSteelMat = new THREE.MeshStandardMaterial({ color: '#232b38', roughness: 0.42, metalness: 0.85 });
-export const silverRoofMat = new THREE.MeshStandardMaterial({ color: '#cfd6df', roughness: 0.34, metalness: 0.92 });
+// 건축 금속: 매트 차콜 스틸 밴드, 알루미늄 지붕, 브론즈 부조
+export const darkSteelMat = new THREE.MeshStandardMaterial({ color: '#1b212c', roughness: 0.44, metalness: 0.82 });
+export const charcoalBandMat = new THREE.MeshStandardMaterial({ color: '#181c22', roughness: 0.56, metalness: 0.72 });
+export const silverRoofMat = new THREE.MeshStandardMaterial({ color: '#cbd2db', roughness: 0.34, metalness: 0.88 });
+export const bronzeMat = new THREE.MeshStandardMaterial({ color: '#9c7c48', roughness: 0.42, metalness: 0.76 });
+export const pewterMat = new THREE.MeshStandardMaterial({ color: '#c8c3ba', roughness: 0.45, metalness: 0.65 });
+
+// 스탠딩심 알루미늄 곡면 지붕 & 언더사이드 소핏 & 반투명 폴리카보네이트 내측 밴드
+export const roofPanels = makeRoofPanels();
+roofPanels.albedo.repeat.set(16, 4);
+roofPanels.normal.repeat.set(16, 4);
+roofPanels.roughness.repeat.set(16, 4);
+export const roofPanelMat = new THREE.MeshStandardMaterial({
+  color: '#d8dee6',
+  map: roofPanels.albedo,
+  normalMap: roofPanels.normal,
+  normalScale: new THREE.Vector2(0.75, 0.75),
+  roughnessMap: roofPanels.roughness,
+  roughness: 0.40,
+  metalness: 0.78,
+  envMapIntensity: 1.35,
+  side: THREE.FrontSide,
+});
+export const roofSoffitMat = new THREE.MeshStandardMaterial({
+  color: '#9e978e',
+  roughness: 0.55,
+  metalness: 0.45,
+  emissive: '#3d2a16',
+  emissiveIntensity: 0.08,
+  side: THREE.DoubleSide,
+});
+export const polycarbonateTex = makePolycarbonateBand();
+export const polycarbonateMat = new THREE.MeshPhysicalMaterial({
+  color: '#c9d7e6',
+  map: polycarbonateTex,
+  roughness: 0.35,
+  metalness: 0.05,
+  transparent: true,
+  opacity: 0.58,
+  side: THREE.DoubleSide,
+});
+
+// 레퍼런스 유리 커튼월 (어두운 멀리언 + 석양/야간 따뜻한 호스피탈리티 실내조명)
+export const curtainGlassPbr = makeCurtainWallGlassPBR();
+export const curtainGlassMat = new THREE.MeshStandardMaterial({
+  color: '#ffffff',
+  map: curtainGlassPbr.map,
+  emissive: '#ffffff',
+  emissiveMap: curtainGlassPbr.emissiveMap,
+  emissiveIntensity: TIME_PRESETS.day.windowGlow,
+  roughnessMap: curtainGlassPbr.roughnessMap,
+  roughness: 0.25,
+  metalness: 0.55,
+  envMapIntensity: 1.25,
+});
+WINDOW_MATS.push(curtainGlassMat);
+
+export const upperClerestoryMat = new THREE.MeshPhysicalMaterial({
+  color: '#b8cce0',
+  roughness: 0.08,
+  metalness: 0.12,
+  transparent: true,
+  opacity: 0.34,
+  side: THREE.DoubleSide,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.05,
+});
+
 export const blueGlassMat = new THREE.MeshPhysicalMaterial({
-  color: '#0d3a86', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.5, side: THREE.DoubleSide, clearcoat: 1.0, clearcoatRoughness: 0.04
+  color: '#173e73', roughness: 0.06, metalness: 0.12, transparent: true, opacity: 0.46, side: THREE.DoubleSide, clearcoat: 1.0, clearcoatRoughness: 0.05
 });
 export const clearGlassMat = new THREE.MeshPhysicalMaterial({
-  color: '#cfe6f8', roughness: 0.03, metalness: 0.05, transparent: true, opacity: 0.24, side: THREE.DoubleSide, clearcoat: 1.0, clearcoatRoughness: 0.03
+  color: '#cfe6f8', roughness: 0.03, metalness: 0.05, transparent: true, opacity: 0.22, side: THREE.DoubleSide, clearcoat: 1.0, clearcoatRoughness: 0.03
 });
 export const efcBlueMat = new THREE.MeshStandardMaterial({ color: '#0a3a9e', roughness: 0.4, metalness: 0.15 });
-export const ledBlueMat = new THREE.MeshStandardMaterial({ color: '#3b82f6', emissive: '#1d6bff', emissiveIntensity: 0.6, roughness: 0.2 });
+export const ledBlueMat = new THREE.MeshStandardMaterial({ color: '#3b82f6', emissive: '#1d6bff', emissiveIntensity: 0.55, roughness: 0.22 });
 DYNAMIC_LEDS.push(ledBlueMat);
 export const goldMat = new THREE.MeshStandardMaterial({ color: '#e8bf5a', roughness: 0.28, metalness: 0.92 });
 export const silverMetalMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.22, metalness: 0.94 });
 
-// 작은 폴리시: 모든 CanvasTexture 계열에 최대 이방성 필터링을 적용 (바닥 늘어짐 방지)
-export const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
-export function boostAnisotropy(tex, n = 16) { if (tex) tex.anisotropy = Math.min(n, MAX_ANISO); return tex; }
-[setts.albedo, setts.normal, concrete.albedo, concrete.normal].forEach(t => boostAnisotropy(t));
+// 조각된 에버튼 엠블럼 부조 텍스처 (crest_relief.png + Sobel normal map)
+export const crestReliefMat = new THREE.MeshStandardMaterial({
+  color: '#d4be96',
+  roughness: 0.46,
+  metalness: 0.58,
+  transparent: true,
+  alphaTest: 0.35,
+  normalScale: new THREE.Vector2(1.45, 1.45),
+  side: THREE.FrontSide,
+});
+const _tLoader = new THREE.TextureLoader();
+_tLoader.load('./assets/textures/crest_relief.png', (tex) => {
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(16, MAX_ANISO);
+  crestReliefMat.map = tex;
+  crestReliefMat.color.set('#e6d4b5');
+  crestReliefMat.needsUpdate = true;
+}, undefined, () => {
+  _tLoader.load('./assets/textures/crest.png', (tex) => {
+    tex.colorSpace = THREE.SRGBColorSpace;
+    crestReliefMat.map = tex;
+    crestReliefMat.needsUpdate = true;
+  });
+});
+_tLoader.load('./assets/textures/crest_relief_normal.png', (tex) => {
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.anisotropy = Math.min(16, MAX_ANISO);
+  crestReliefMat.normalMap = tex;
+  crestReliefMat.needsUpdate = true;
+}, undefined, () => {});
+
+[setts.albedo, setts.normal, concrete.albedo, concrete.normal, curtainGlassPbr.map, roofPanels.albedo, roofPanels.normal].forEach(t => boostAnisotropy(t));

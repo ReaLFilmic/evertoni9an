@@ -15,19 +15,21 @@ GitHub Pages 호스팅을 위한 멀티 파일 Three.js(`0.187.0`) 3D 오픈월�
 │   ├── config.js
 │   ├── main.js
 │   ├── engine/
-│   │   ├── renderer.js
-│   │   └── textures.js
+│   │   ├── photoreal.js      # PBR 절차적 텍스처(벽돌·화강암·유리 커튼월·지붕 패널·잔디)
+│   │   ├── postfx.js         # MSAA4x · GTAO · Bloom · 필름 그레이딩
+│   │   ├── renderer.js       # 물리 하늘 · PMREM IBL · 공유 PBR 머티리얼
+│   │   └── textures.js       # 채널 레터링 · 건축 사인 · 유니폼 · 보드 텍스처
 │   ├── world/
-│   │   └── stadium.js
+│   │   └── stadium.js        # 수직 벽돌 핀 파사드 · 곡면 지붕 트러스 · 엔진하우스 · 실내
 │   └── characters/
-│       └── legends.js
+│       └── legends.js        # 레전드 4인 스탠디 & 아바타
 ├── scripts/
 │   └── generate_assets_nanobanana3.py
 ├── assets/
-│   ├── legends/          # baines.png, jagielka.png, cahill.png, ferguson.png
-│   ├── models/           # GLB/GLTF 모델 오버라이드 경로
-│   └── textures/         # PBR 텍스처 오버라이드 경로
-└── references/           # 참고 이미지 (input_file_0.png ~ 9.png)
+│   ├── legends/              # baines.png, jagielka.png, cahill.png, ferguson.png, portrait_*.jpg
+│   ├── models/               # GLB/GLTF 모델 오버라이드 경로
+│   └── textures/             # crest.png, crest_relief.png, crest_relief_normal.png
+└── references/               # 참고 이미지 (input_file_0.png ~ 9.png)
 ```
 
 ## 실행 방법
@@ -41,25 +43,30 @@ python3 -m http.server 8000
 
 ---
 
-## 🎬 포토리얼 업그레이드 (v2)
+## 🏗️ 실사 외관 리모델링 (v3)
 
-**렌더링**
-- 하늘: 그라디언트 + 태양 디스크 + fbm 구름 셰이더. 같은 하늘을 PMREM 으로 구워 **환경광(IBL)** 으로 사용 → 지붕·유리·금속에 실제 하늘이 반사됨
-- 포스트프로세싱(`src/engine/postfx.js`): MSAA 4x, GTAO(앰비언트 오클루전), 블룸, 필름 그레이딩(비네트/그레인/색보정), ACES 톤매핑
-- **G 키 / 상단 버튼**으로 품질 변경: 울트라(AO 포함) → 높음(기본) → 낮음(후처리 없음). FPS 가 낮으면 자동으로 한 단계 낮춤
-- 실내(팬샵·라커룸·터널·박물관·콘코스)에서는 하늘빛 환경광과 노출을 자동으로 낮춤
+첨부된 **Hill Dickinson Stadium** 외관·내부 레퍼런스 이미지를 기준으로 기존 단일 벽돌 박스 및 네온 박스 간판을 전면 재설계했습니다.
 
-**재질/지오메트리**
-- 잔디: 4096×2720 깎기 줄무늬+라인+마모 맵 × 블레이드 디테일 타일 × 매크로 변주 + 노말맵 + 시트(sheen)
-- 좌석: 좌판·젖힌 등받이·팔걸이가 있는 의자 지오메트리, 실제 간격(약 0.62m)으로 밀도 3배, 의자별 미세 색 편차
-- 콘크리트(트라이플래너 월드 매핑), 화강암 세트(포석) 바닥, 알루미늄 스탠딩 심 지붕 패널, 노말맵 물결 + 하늘 반사 도크 물
-- 배경: 고층 타워 대신 낮은 벽돌 창고·석조 건물(대기 안개로 흐려짐)
+**외벽 & 파사드**
+- **수직 벽돌 핀 + 유리 커튼월 리듬**: 깊고 차분한 리버풀 적갈색 벽돌(`makeDockBrickPBR`, 1024px albedo + Sobel normal + roughness)을 월드 스케일 UV 로 적용하고, 4면 외벽과 4개 코너 드럼에 수직 벽돌 필라스터·블랙 스틸 멀리언·따뜻한 호스피탈리티 실내조명이 비치는 리세스드 유리 커튼월(`makeCurtainWallGlassPBR`)을 `InstancedMesh` 로 구성
+- **화강암 기단 & 안벽**: `makeDarkGranitePBR` 로 1층 블랙 스틸 포디움·로비 글레이징·브램리 무어 도크 안벽 석재를 입체적으로 구현
 
-**선수 이미지**
-- `assets/legends/*.png` 컷아웃을 정리(워터마크 ✦·가장자리 번짐 제거)해 **카메라를 향하는 실사 스탠디**로 세움. 키·시간대 색조·태양 방향 그림자 반영 (원본은 `assets/legends/original/`)
-- 레전드 정보창 상단에 `assets/legends/portrait_*.jpg` 사진 표시
-- 파일 이름이 선수와 어긋나 있던 것을 바로잡음 (등번호 #3 은 베인스, 주장 완장은 자기엘카 기준)
+**곡면 지붕 & 노출 철골 트러스**
+- **스탠딩심 실버 알루미늄 배럴 지붕**: 이중 쉘(외피 + 따뜻한 금빛을 반사하는 리브드 소핏)과 닫힌 다크 스틸 파시아 엣지로 실제 두께감 구현
+- **강철 워런 트러스 & 반투명 폴리카보네이트 내측 밴드**: 지붕 개구부 및 캔틸레버 하부에 방사형 상·하현 트러스/대각 웨브를 배치하고, 피치 내부 레퍼런스와 동일한 반투명 폴리카보네이트 채광 밴드와 상부 클레어스토리 유리벽을 반영
 
-**엠블럼(크레스트)**
-- 제공받은 구단 엠블럼을 `assets/textures/crest.png`(1024×1024 투명 배경)로 넣어 외벽 4면·후면 부조, 라커룸 바닥, 선수 유니폼 가슴 마크에 모두 적용
-- 다른 이미지로 바꾸려면 같은 파일명으로 덮어쓰면 됨. 실제 벽돌/바닥 사진은 `assets/textures/brick.png`, `plaza.png` 로 같은 방식으로 교체 가능
+**입체 채널 레터링 간판 & 청동 엠블럼 부조**
+- 기존 대형 네온 박스 간판(`BoxGeometry(58,7.6,1.1)`)을 제거하고, **다층 알파 컷아웃 압출 3D 채널 레터링**(`HILL DICKINSON STADIUM`, `EVERTON`, `FOOTBALL CLUB`)을 수평 다크 스틸 지지 레일 위에 설치 (주간: 매트 화이트/실버, 노을·야간: 은은한 후광 백라이트)
+- 외벽 네온 링 + 평면 스티커를 제거하고, 돌출 벽돌 파일런 위에 **`crest_relief.png` + `crest_relief_normal.png`** 기반의 조각된 청동·사암 엠블럼 부조와 상향 워싱 조명을 배치
+
+**수변 유산 & 자산 복구**
+- 브램리 무어 도크 동측에 **1883 빅토리아 수력 엔진하우스**(아치형 창호·사각 시계/축압 타워·팔각 벽돌 굴뚝·슬레이트 지붕) 추가
+- 기존 압축본에서 CRC 오류가 발생했던 `references/input_file_8.png` 를 정상 디코딩 후 무손실 PNG 로 재저장해 복구
+- 기존 실내 공간(팬 샵·구단 박물관·홈 라커룸·선수 터널·피치·레전드 존·프리킥 미니게임·드론·모바일 조작) 및 모든 충돌체·좌표 100% 유지
+
+---
+
+## 🎬 포토리얼 렌더링 (v2 → v3 유지)
+- 물리 하늘 셰이더 + PMREM 환경광(IBL) + `ACESFilmicToneMapping` + `postfx.js`(MSAA 4x, GTAO, Bloom, 필름 그레이딩)
+- **G 키 / 상단 버튼**으로 그래픽 품질 전환(`울트라` / `높음` / `낮음`), FPS 저하 시 자동 한 단계 하향
+- **1/2/3 키** 낮 / 노을(레퍼런스 골든아워 매칭) / 야간 매치데이 전환
