@@ -367,7 +367,33 @@ export function makeMarbleTileTexture(base = '#e8edf4', line = '#cbd5e1') {
   return t;
 }
 
+// assets/textures/crest.png (사용자 제공 엠블럼) 를 한 번만 불러 유니폼 가슴 마크에 덧그린다.
+let _crestImg = null, _crestReady = false;
+const _crestWaiters = [];
+function withCrest(cb) {
+  if (_crestReady) return cb(_crestImg);
+  _crestWaiters.push(cb);
+  if (_crestImg) return;
+  _crestImg = new Image();
+  _crestImg.onload = () => { _crestReady = true; _crestWaiters.splice(0).forEach(f => f(_crestImg)); };
+  _crestImg.onerror = () => { _crestWaiters.length = 0; };
+  _crestImg.src = './assets/textures/crest.png';
+}
+
 export function makeJerseyFrontTexture(body = '#0038a8', trim = '#ffffff') {
+  const tex = makeJerseyFrontTextureBase(body, trim);
+  withCrest((img) => {
+    const ctx = tex.image.getContext('2d');
+    const sz = 58; // 가슴 위치(왼쪽 가슴)에 비율 유지로 그림
+    ctx.clearRect(178 - sz / 2 - 2, 92 - sz / 2 - 2, sz + 4, sz + 4);
+    ctx.fillStyle = body; ctx.fillRect(178 - sz / 2 - 2, 92 - sz / 2 - 2, sz + 4, sz + 4);
+    ctx.drawImage(img, 178 - sz / 2, 92 - sz / 2, sz, sz);
+    tex.needsUpdate = true;
+  });
+  return tex;
+}
+
+function makeJerseyFrontTextureBase(body = '#0038a8', trim = '#ffffff') {
   return makeCanvas(256, 320, (ctx, w, h) => {
     ctx.fillStyle = body; ctx.fillRect(0, 0, w, h);
     // subtle diagonal weave
@@ -569,6 +595,8 @@ export function loadTextureWithFallback(url, fallbackTex, opts = {}) {
     url,
     (loaded) => {
       // 로드 성공 시, 같은 Texture 객체의 이미지를 교체해서 이미 만들어진 머티리얼이 그대로 새 이미지를 쓰게 한다.
+      // 크기가 다른 이미지로 바꿀 때는 GPU 텍스처를 새로 만들어야 한다(불변 저장소) → dispose 후 갱신
+      fallbackTex.dispose();
       fallbackTex.image = loaded.image;
       fallbackTex.needsUpdate = true;
     },

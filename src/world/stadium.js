@@ -292,7 +292,7 @@ shellGroup.add(louvers);
 // Symmetrical Facade Crest Reliefs (Everton Emblem with EST. 1878)
 // assets/textures/crest.png (투명 배경 PNG)를 넣으면 외벽·바닥 엠블럼이 그 이미지로 교체된다. 없으면 내장 임시 마크를 쓴다.
 export const emblemTex = loadTextureWithFallback('./assets/textures/crest.png', makeEmblemTexture(), { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, colorSpace: THREE.SRGBColorSpace });
-export const emblemMat = new THREE.MeshStandardMaterial({ map: emblemTex, transparent: true, roughness: 0.35, metalness: 0.25 });
+export const emblemMat = new THREE.MeshStandardMaterial({ map: emblemTex, transparent: true, roughness: 0.5, metalness: 0.0 });
 export function addEmblemRelief(x, y, z, rotY, size = 10.5) {
   const g = new THREE.Group();
   const frame = new THREE.Mesh(new THREE.CylinderGeometry(size * 0.56, size * 0.56, 0.55, 24), darkSteelMat);
@@ -1023,7 +1023,7 @@ export const drLight1 = new THREE.PointLight('#e0f2fe', 34, 26, 1.1); drLight1.p
 export const drLight2 = new THREE.PointLight('#bfdbfe', 20, 18, 1.1); drLight2.position.set(-34, 4.2, 46.5); lockerGroup.add(drLight2);
 
 // Center Floor Crest Decal & Round Tactics Table with Mini Pitch
-export const drCrest = new THREE.Mesh(new THREE.CircleGeometry(3.2, 32), new THREE.MeshStandardMaterial({ map: emblemTex, transparent: true, roughness: 0.4 }));
+export const drCrest = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4), new THREE.MeshStandardMaterial({ map: emblemTex, transparent: true, roughness: 0.4 }));
 drCrest.rotation.x = -Math.PI / 2; drCrest.position.set(-24, 0.025, 46.5); lockerGroup.add(drCrest);
 
 export const tacTableBase = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.4, 0.78, 20), darkSteelMat);
